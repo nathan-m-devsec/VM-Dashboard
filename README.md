@@ -93,6 +93,18 @@ Design decisions worth noting:
 - Binds to `127.0.0.1` only; the cache directory (which would hold real asset
   data in production) is git-ignored.
 
+## Tests
+
+```
+pip install -r requirements-dev.txt
+pytest
+```
+
+Unit tests cover the logic that's easy to get subtly wrong: first-seen/aging
+tracking (a chronically-failing update must not look "fresh" just because the
+tool retried it), the Patch Tuesday + rollout-grace date math behind the
+"raise" escalation, and the patch-vs-manual-fix classification heuristic.
+
 ## Connecting real sources (optional)
 
 Each reader documents the credentials it expects in the OS keyring. Store the
