@@ -23,9 +23,10 @@ import os
 import re
 import ssl
 import sys
+import time
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
 from urllib.parse import urlparse
 
 try:
@@ -289,6 +290,296 @@ def fetch_asset_vulnerabilities(host_name=None, ip=None, detail_cap=None, sol_ca
                         + (f" Showing the first {len(finds):,} of {total_on_record:,} findings (safety cap)." if capped else "")}
     except requests.exceptions.RequestException as e:
         return {"vulns": [], "note": f"Console error: {e}"}
+
+
+def _all_assets(s, api, cap=None):
+    """Every asset the console knows, as (id, hostName). Paginated; ~0.4s/page."""
+    out, page = [], 0
+    while True:
+        r = _g(s, api + "/assets", params={"page": page, "size": 500})
+        j = r.json()
+        for a in j.get("resources", []):
+            out.append((a.get("id"), a.get("hostName") or a.get("ip") or str(a.get("id"))))
+            if cap and len(out) >= cap:
+                return out
+        pg = j.get("page", {})
+        if page >= (pg.get("totalPages", 1) - 1):
+            break
+        page += 1
+    return out
+
+
+def _asset_findings(s, api, aid, host, min_age_days):
+    """One asset's OPEN findings older than the floor. `since` is inline, so age
+    needs no extra call. Returns [(vid, host, age_days, since)]. Degrades to []."""
+    out, page = [], 0
+    try:
+        while True:
+            r = _g(s, api + f"/assets/{aid}/vulnerabilities", params={"page": page, "size": 500})
+            j = r.json()
+            for f in j.get("resources", []):
+                if str(f.get("status") or "").lower() not in ("vulnerable", "vulnerable-version"):
+                    continue
+                age = _age_days(f.get("since"))
+                if age is not None and age >= min_age_days:
+                    out.append((f.get("id"), host, age, f.get("since")))
+            pg = j.get("page", {})
+            if page >= (pg.get("totalPages", 1) - 1):
+                break
+            page += 1
+    except requests.exceptions.RequestException:
+        return []
+    return out
+
+
+# Best-effort install-path extraction from a finding's `proof`. Software vulns
+# usually name the on-disk location; config/OS/protocol vulns (TLS, Spectre, SMB
+# signing) carry no path -> "". Allows spaces inside a segment ("Program Files")
+# but trims trailing prose ("... is vulnerable", version strings).
+_WIN_PATH = re.compile(r'[A-Za-z]:\\(?:[^\\/\r\n<>:"|?*]+\\)*[^\\/\r\n<>:"|?*]*')
+_NIX_PATH = re.compile(r'/(?:[\w.\-]+/)+[\w.\-]+\.[A-Za-z0-9]{1,8}')
+_PATH_TRIM = re.compile(r'\s{2,}.*$|\s+(?:is|was|version|contains|has|found|installed)\b.*$', re.I)
+
+
+def _extract_path(proof):
+    """Pull a filesystem path out of one proof string, or '' if there isn't one."""
+    t = _strip(proof)
+    if not t:
+        return ""
+    m = _WIN_PATH.search(t)
+    if m:
+        p = _PATH_TRIM.sub("", m.group(0)).strip().rstrip(".,;")
+        # Proof often wraps the path in parens — "(C:\...\java.dll)". Legit parens like
+        # "Program Files (x86)" are balanced; strip only trailing UNbalanced closers.
+        while p.endswith(")") and p.count(")") > p.count("("):
+            p = p[:-1]
+        if "\\" in p:                        # a bare "C:" with no segment isn't a path
+            return p
+    m = _NIX_PATH.search(t)
+    return m.group(0) if m else ""
+
+
+def fetch_finding_paths(vid, hosts, instance="eu", cap=40, workers=10):
+    """On-demand install paths for ONE aged vuln across its (capped) affected hosts,
+    parsed from the console finding `proof`. READ-ONLY, VPN-gated, best-effort.
+    Returns {paths:{host:path}, checked, found, note}. 'Where possible' is literal:
+    config/OS/protocol vulns yield no path."""
+    if not available(instance):
+        return {"paths": {}, "note": f"Console (v3) creds not set for {instance.upper()} — connect to the VPN."}
+    if not vid or not hosts:
+        return {"paths": {}, "checked": 0, "found": 0, "note": "Nothing to look up."}
+    try:
+        s, api = _client(instance)
+        norm = lambda h: str(h or "").split(".")[0].strip().lower()
+        hmap = {}
+        for aid, hn in _all_assets(s, api):          # host -> asset id (sweep dropped aid)
+            hmap.setdefault(norm(hn), aid)
+        want = [h for h in hosts if h][:cap]
+
+        def one(host):
+            aid = hmap.get(norm(host))
+            if not aid:
+                return (host, "")
+            try:
+                r = _g(s, f"{api}/assets/{aid}/vulnerabilities/{vid}")     # detail carries results[].proof
+                if r.status_code != 200:
+                    return (host, "")
+                for res in (r.json().get("results") or []):
+                    p = _extract_path(res.get("proof"))
+                    if p:
+                        return (host, p)
+            except requests.exceptions.RequestException:
+                return (host, "")
+            return (host, "")
+
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            pairs = list(ex.map(one, want))
+        paths = {h: p for h, p in pairs if p}
+        return {"paths": paths, "checked": len(want), "found": len(paths),
+                "note": f"Install paths from console finding proof (best-effort) — {len(paths)} of {len(want)} devices."}
+    except requests.exceptions.RequestException as e:
+        return {"paths": {}, "note": f"Console error: {e}"}
+
+
+def _vuln_meta(s, api, vid):
+    """title + severity + cvss + published for ONE vuln id (fetched once per unique
+    vuln). Shared by the aged sweep and the Patch Tuesday sweep — keep backward
+    compatible (existing keys unchanged) when extending."""
+    try:
+        d = _g(s, api + f"/vulnerabilities/{vid}").json()
+        cvss = ((d.get("cvss") or {}).get("v3") or {}).get("score") or ((d.get("cvss") or {}).get("v2") or {}).get("score")
+        return {"title": d.get("title") or vid, "severity": d.get("severity") or "", "cvss": cvss,
+                "published": d.get("published") or ""}
+    except Exception:
+        return {"title": vid, "severity": "", "cvss": None, "published": ""}
+
+
+def _patch_tuesday(year, month):
+    """The second Tuesday of (year, month) — Microsoft's monthly patch release day."""
+    first = date(year, month, 1)
+    days_until_tuesday = (1 - first.weekday()) % 7   # weekday(): Monday=0 ... Tuesday=1
+    first_tuesday = 1 + days_until_tuesday
+    second_tuesday = first_tuesday + 7
+    return date(year, month, second_tuesday)
+
+
+def _pt_cycles(n=6):
+    """The last n Patch Tuesday dates (date objects, newest first), reckoned from
+    today (UTC). If this month's Patch Tuesday hasn't happened yet, the newest
+    cycle is last month's; otherwise it's this month's."""
+    today = datetime.now(timezone.utc).date()
+    year, month = today.year, today.month
+    if _patch_tuesday(year, month) > today:
+        month -= 1
+        if month == 0:
+            year, month = year - 1, 12
+    out = []
+    for _ in range(n):
+        out.append(_patch_tuesday(year, month))
+        month -= 1
+        if month == 0:
+            year, month = year - 1, 12
+    return out
+
+
+def fetch_aged_findings(instance="eu", min_age_days=90, workers=12, asset_cap=None, meta_cap=1500):
+    """Fleet-wide sweep of the on-prem console for OLD open findings — the engine
+    behind the aged-vulnerability cleanup page. READ-ONLY.
+
+    Sweeps every asset's finding list (age is inline via `since`, so no per-vuln
+    detail call is needed for the core data), keeps only findings older than
+    `min_age_days`, groups them BY VULNERABILITY across the fleet, and enriches the
+    resulting (smaller) set of unique aged vulns with title/severity/CVSS.
+
+    Returns {vulns:[{vid, cve, product, title, severity, cvss, oldest_age_days,
+    device_count, devices:[{host, age_days, since}]}], scanned_assets, note}.
+    Cache it; never call on a page nav — this is a refresh-time sweep (VPN-gated).
+    """
+    s, api = _client(instance)
+    assets = _all_assets(s, api, cap=asset_cap)
+    t0 = time.time()
+
+    groups = {}   # vid -> {devices: [...], oldest: int}
+    def work(item):
+        aid, host = item
+        return _asset_findings(s, api, aid, host, min_age_days)
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for rows in ex.map(work, assets):
+            for vid, host, age, since in rows:
+                g = groups.setdefault(vid, {"devices": [], "oldest": 0})
+                g["devices"].append({"host": host, "age_days": age, "since": since})
+                if age > g["oldest"]:
+                    g["oldest"] = age
+
+    # Enrich the aged vuln set (oldest-first, capped) with title/severity.
+    ordered = sorted(groups.items(), key=lambda kv: kv[1]["oldest"], reverse=True)[:meta_cap]
+    def enrich(kv):
+        vid, g = kv
+        m = _vuln_meta(s, api, vid)
+        return {"vid": vid, "cve": _cves(vid, m["title"]), "product": _product(vid, m["title"]),
+                "title": m["title"], "severity": m["severity"], "cvss": m["cvss"],
+                "oldest_age_days": g["oldest"], "device_count": len(g["devices"]),
+                "devices": sorted(g["devices"], key=lambda d: -(d["age_days"] or 0))}
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        vulns = list(ex.map(enrich, ordered))
+
+    return {"vulns": vulns, "scanned_assets": len(assets), "aged_vuln_count": len(groups),
+            "elapsed_s": round(time.time() - t0, 1), "instance": instance,
+            "note": f"Aged findings (≥{min_age_days}d) from the {instance.upper()} on-prem console."}
+
+
+def _since_date(since):
+    """Parse a finding's `since` field down to a plain date, for comparing against
+    a Patch Tuesday window floor. None if unparseable."""
+    if not since:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(since).replace("Z", "+00:00"))
+        return dt.date()
+    except Exception:
+        return None
+
+
+def _asset_recent_findings(s, api, aid, host, floor_date):
+    """One asset's OPEN findings from the Patch Tuesday window — `since` is inline,
+    so no extra call is needed. Mirrors _asset_findings but filters by an absolute
+    date floor instead of a minimum age. Returns [(vid, host, age_days, since)].
+    Degrades to []."""
+    out, page = [], 0
+    try:
+        while True:
+            r = _g(s, api + f"/assets/{aid}/vulnerabilities", params={"page": page, "size": 500})
+            j = r.json()
+            for f in j.get("resources", []):
+                if str(f.get("status") or "").lower() not in ("vulnerable", "vulnerable-version"):
+                    continue
+                since = f.get("since")
+                sd = _since_date(since)
+                if sd is not None and sd >= floor_date:
+                    out.append((f.get("id"), host, _age_days(since), since))
+            pg = j.get("page", {})
+            if page >= (pg.get("totalPages", 1) - 1):
+                break
+            page += 1
+    except requests.exceptions.RequestException:
+        return []
+    return out
+
+
+def fetch_recent_findings(instance="eu", months=6, workers=12, asset_cap=None, meta_cap=6000):
+    """Fleet-wide sweep of the on-prem console for RECENT open findings — the engine
+    behind the Patch Tuesday tracking page. READ-ONLY, manual/VPN-gated sweep, same
+    posture as fetch_aged_findings — never call on a page nav.
+
+    Sweeps every asset's finding list, keeps only findings whose `since` falls on or
+    after the oldest of the last `months` Patch Tuesday dates (the sweep's "window
+    floor"), groups them BY VULNERABILITY across the fleet, and enriches the
+    resulting (smaller) set of unique vulns with title/severity/cvss/published.
+
+    Returns {vulns:[{vid, cve, product, title, severity, cvss, published, first_seen,
+    device_count, devices:[{host, age_days, since}]}], scanned_assets,
+    recent_vuln_count, window_start, pt_dates, elapsed_s, instance, note}.
+    Cache it; never call on a page nav — this is a refresh-time sweep (VPN-gated).
+    """
+    pt_dates = _pt_cycles(months)
+    floor_date = pt_dates[-1]                          # oldest of the cycle window
+
+    s, api = _client(instance)
+    assets = _all_assets(s, api, cap=asset_cap)
+    t0 = time.time()
+
+    groups = {}   # vid -> {devices: [...]}
+    def work(item):
+        aid, host = item
+        return _asset_recent_findings(s, api, aid, host, floor_date)
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for rows in ex.map(work, assets):
+            for vid, host, age, since in rows:
+                g = groups.setdefault(vid, {"devices": []})
+                g["devices"].append({"host": host, "age_days": age, "since": since})
+
+    # Enrich the recent vuln set (busiest-first, capped) with title/severity/published.
+    ordered = sorted(groups.items(), key=lambda kv: len(kv[1]["devices"]), reverse=True)[:meta_cap]
+    def enrich(kv):
+        vid, g = kv
+        m = _vuln_meta(s, api, vid)
+        sinces = [d["since"] for d in g["devices"] if d["since"]]
+        return {"vid": vid, "cve": _cves(vid, m["title"]), "product": _product(vid, m["title"]),
+                "title": m["title"], "severity": m["severity"], "cvss": m["cvss"],
+                "published": m["published"], "first_seen": min(sinces) if sinces else "",
+                "device_count": len(g["devices"]),
+                "devices": sorted(g["devices"], key=lambda d: -(d["age_days"] or 0))}
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        vulns = list(ex.map(enrich, ordered))
+    vulns.sort(key=lambda v: v["device_count"], reverse=True)
+
+    return {"vulns": vulns, "scanned_assets": len(assets), "recent_vuln_count": len(groups),
+            "window_start": floor_date.isoformat(), "pt_dates": [d.isoformat() for d in pt_dates],
+            "elapsed_s": round(time.time() - t0, 1), "instance": instance,
+            "note": f"Recent findings since {floor_date.isoformat()} (last {months} Patch Tuesday "
+                    f"cycles) from the {instance.upper()} on-prem console."}
 
 
 if __name__ == "__main__":

@@ -50,6 +50,12 @@ deployment cycles, Rapid7 exposure, cross-tool agent-coverage gap detection,
   queued in a patch cycle before raising a ticket.
 - **Trends** — daily snapshots per source; sparklines and report charts show
   whether the estate is getting better or worse.
+- **Aged-vulnerability cleanup** — a fleet-wide on-prem console sweep grouped
+  by vulnerability, so "what's been open 2+ years and needs a decision"
+  (patch, risk-accept, decommission) is one worklist instead of a per-asset hunt.
+- **Patch Tuesday tracking** — the same sweep sliced by release cycle instead
+  of age: which findings actually showed up as part of this month's wave vs.
+  something older only just detected on a device.
 
 ## Architecture
 
@@ -64,7 +70,8 @@ manage_engine.py    ManageEngine reader    (read-only OAuth; bulk endpoints only
                     per-device sweeps are rate-limited by the vendor, so the
                     reader is deliberately bulk + lazy on-demand)
 rapid7_assets.py    Rapid7 cloud reader    (multi-region, read-only API key)
-rapid7_console.py   Rapid7 on-prem console reader (certificate-pinned TLS)
+rapid7_console.py   Rapid7 on-prem console reader (certificate-pinned TLS; per-asset
+                    detail plus the fleet-wide aged-vulnerability / Patch Tuesday sweeps)
 freshservice.py     Freshservice asset-state reader
 refresh_cache.py    scheduled refresh entrypoint (Task Scheduler / cron)
 seed_demo_data.py   demo-mode estate generator (what you're looking at)

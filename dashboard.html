@@ -537,6 +537,10 @@
   /* empty & loading states: keep the room tidy */
   .empty { padding: 40px 10px; }
   .loading { padding: 46px; }
+
+  /* Patch Tuesday: month + bucket chip rows — reuse the .csv-btn / .btn look, just a wrapping row */
+  .ptchip-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+  .ptchip { white-space: nowrap; }
 </style>
 <script>
   /* Apply saved (or OS-preferred) theme before first paint, so there's no flash. */
@@ -608,6 +612,8 @@
           <div class="nav-item" data-view="exposure" data-src="rapid7" onclick="navTo('exposure','rapid7')" style="padding-left:18px;">Exposure</div>
           <div class="nav-item" data-view="coverage" data-src="rapid7" onclick="navTo('coverage','rapid7')" style="padding-left:18px;">Agent coverage</div>
           <div class="nav-item" data-view="fleet" data-src="rapid7" onclick="navTo('fleet','rapid7')" style="padding-left:18px;">Fleet</div>
+          <div class="nav-item" data-view="aged" data-src="rapid7" onclick="navTo('aged','rapid7')" style="padding-left:18px;">Aged vulns · cleanup</div>
+          <div class="nav-item" data-view="pt" data-src="rapid7" onclick="navTo('pt','rapid7')" style="padding-left:18px;">Patch Tuesday · tracking</div>
         </div>
       </nav>
       <div class="sidebar-foot">Read-only · runs on your machine</div>
@@ -884,6 +890,84 @@
     </div>
     <div class="panel" id="fleet-groups"><div class="loading">Open this tab to load…</div></div>
     <div id="fleet-assets"></div>
+  </div>
+
+  <!-- ===================== AGED VULNS — CLEANUP (Rapid7 EU console sweep) ===================== -->
+  <div id="aged-tab" style="display:none;">
+    <div class="exposure-head">
+      <div>
+        <div class="section-label">Aged vulnerabilities — cleanup worklist</div>
+        <div class="freshness" id="aged-freshness">Loading…</div>
+      </div>
+      <button class="btn btn-primary" id="aged-sweep-btn" onclick="sweepAged(this)" title="Run the full EU on-prem console sweep (~72s, needs the EU VPN). Refreshes this page's data.">↻ Sweep EU console</button>
+    </div>
+    <div class="coverage" id="aged-summary"></div>
+    <div id="aged-top5"></div>
+    <div class="export-bar" id="aged-export">
+      <div class="grp"><span class="ttl">Export</span></div>
+      <div class="grp">
+        <button class="csv-btn" onclick="exportAgedCSV()">CSV</button>
+        <button class="csv-btn" onclick="exportAgedPDF()">PDF</button>
+      </div>
+    </div>
+    <div class="controls sticky">
+      <div class="grp"><input id="aged-search" type="text" class="filter-search" placeholder="Search CVE, product or title" autocomplete="off" oninput="debouncedRenderAged()"></div>
+      <div class="grp"><label>Older than</label>
+        <select id="aged-floor" onchange="renderAged()">
+          <option value="180">180 days (default)</option>
+          <option value="90">90 days</option>
+          <option value="365">1 year</option>
+          <option value="730">2 years</option>
+        </select>
+      </div>
+      <div class="grp"><label>Severity</label>
+        <div class="ms" id="asev-ms"><button class="ms-btn" onclick="msToggleMenu(event,'asev')"><span id="asev-label">All</span> <span class="caret">▾</span></button><div class="ms-menu" id="asev-menu" hidden></div></div>
+      </div>
+      <div class="grp"><label>Product</label>
+        <div class="ms" id="aprod-ms"><button class="ms-btn" onclick="msToggleMenu(event,'aprod')"><span id="aprod-label">All</span> <span class="caret">▾</span></button><div class="ms-menu" id="aprod-menu" hidden></div></div>
+      </div>
+      <div class="grp"><label title="Owning team from Rapid7">Owner / team</label>
+        <div class="ms" id="aown-ms"><button class="ms-btn" onclick="msToggleMenu(event,'aown')"><span id="aown-label">All</span> <span class="caret">▾</span></button><div class="ms-menu" id="aown-menu" hidden></div></div>
+      </div>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;"><input type="checkbox" id="aged-open-only" onchange="renderAged()"> to action only</label>
+      <div class="spacer"></div>
+      <button class="csv-btn" onclick="clearAgedFilters()">Clear filters</button>
+    </div>
+    <div class="panel" id="aged-list"><div class="loading">Open this tab to load…</div></div>
+  </div>
+
+  <!-- ===================== PATCH TUESDAY — MONTHLY TRACKING (Rapid7 EU console sweep) ===================== -->
+  <div id="pt-tab" style="display:none;">
+    <div class="exposure-head">
+      <div>
+        <div class="section-label">Patch Tuesday — monthly release tracking</div>
+        <div class="freshness" id="pt-freshness">Loading…</div>
+      </div>
+      <button class="btn btn-primary" id="pt-sweep-btn" onclick="sweepPT(this)" title="Run the full EU on-prem console sweep (~72s, needs the EU VPN). Refreshes this page's data.">↻ Sweep EU console</button>
+    </div>
+    <div class="ptchip-row" id="pt-months"></div>
+    <div class="ptchip-row" id="pt-bucket"></div>
+    <div class="coverage" id="pt-summary"></div>
+    <div class="export-bar" id="pt-export">
+      <div class="grp"><span class="ttl">Export</span></div>
+      <div class="grp">
+        <button class="csv-btn" onclick="exportPTCSV()">CSV</button>
+        <button class="csv-btn" onclick="exportPTPDF()">PDF</button>
+      </div>
+    </div>
+    <div class="controls sticky">
+      <div class="grp"><input id="pt-search" type="text" class="filter-search" placeholder="Search CVE, product or title" autocomplete="off" oninput="debouncedRenderPT()"></div>
+      <div class="grp"><label>Severity</label>
+        <div class="ms" id="ptsev-ms"><button class="ms-btn" onclick="msToggleMenu(event,'ptsev')"><span id="ptsev-label">All</span> <span class="caret">▾</span></button><div class="ms-menu" id="ptsev-menu" hidden></div></div>
+      </div>
+      <div class="grp"><label title="Owning team from Rapid7">Owner / team</label>
+        <div class="ms" id="ptown-ms"><button class="ms-btn" onclick="msToggleMenu(event,'ptown')"><span id="ptown-label">All</span> <span class="caret">▾</span></button><div class="ms-menu" id="ptown-menu" hidden></div></div>
+      </div>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;"><input type="checkbox" id="pt-open-only" onchange="renderPT()"> to action only</label>
+      <div class="spacer"></div>
+      <button class="csv-btn" onclick="clearPTFilters()">Clear filters</button>
+    </div>
+    <div class="panel" id="pt-list"><div class="loading">Open this tab to load…</div></div>
   </div>
 
   <!-- ===================== IT OPS ASSETS (Ninja inventory) ===================== -->
@@ -1333,7 +1417,7 @@
   let currentSource = "ninja";                 // ninja | me | all (patch views) ; rapid7 views ignore it
   const SRC_KEY = { ninja: "ninjaone", me: "manageengine" };
   const SRC_LABEL = { ninja: "IT Ops · NinjaOne", me: "ServerOps · ManageEngine", all: "All sources", rapid7: "Rapid7" };
-  const VIEW_LABEL = { overview: "Overview", reports: "Reports", patch: "Patch triage", updates: "Updates", cycles: "Patch cycles", itops: "Assets", hygiene: "Stale / decommission", exposure: "Exposure", coverage: "Agent coverage", fleet: "Fleet" };
+  const VIEW_LABEL = { overview: "Overview", reports: "Reports", patch: "Patch triage", updates: "Updates", cycles: "Patch cycles", itops: "Assets", hygiene: "Stale / decommission", exposure: "Exposure", coverage: "Agent coverage", fleet: "Fleet", aged: "Aged vulns", pt: "Patch Tuesday" };
   // Plain-English one-liners so a non-security audience knows what each view is for.
   const VIEW_DESC = {
     overview: "What needs attention today, across every source",
@@ -1345,6 +1429,8 @@
     exposure: "How exposed each machine is, per Rapid7 (EU + US)",
     coverage: "Cross-check: endpoints → NinjaOne (IT Ops), servers → ManageEngine (ServerOps), vs what Rapid7 sees",
     fleet: "Exposure sliced by OS, owner, location or region",
+    aged: "Long-open findings worth cleaning up or risk-accepting",
+    pt: "Findings tracked against each month's Patch Tuesday release",
   };
   // ManageEngine (ServerOps) is a different shape from Ninja (fleet rollup, not per-asset),
   // so its subtitles differ — don't claim IT Ops's schedule or per-machine triage here.
@@ -1387,7 +1473,7 @@
   function toggleNavSrc(src) { document.getElementById("navsrc-" + src).classList.toggle("collapsed"); }
 
   function showView(t) {
-    ["overview", "reports", "patch", "itops", "hygiene", "updates", "cycles", "exposure", "coverage", "fleet"].forEach(x => {
+    ["overview", "reports", "patch", "itops", "hygiene", "updates", "cycles", "exposure", "coverage", "fleet", "aged", "pt"].forEach(x => {
       const el = document.getElementById(x + "-tab");
       if (el) el.style.display = t === x ? "block" : "none";
     });
@@ -1409,6 +1495,8 @@
       renderAttention(); renderCards(); renderRows(); renderDetail();
     }
     if (t === "fleet") renderFleet();
+    if (t === "aged") loadAgedVulns();
+    if (t === "pt") loadPT();
     setTimeout(() => { wrapTablesForStickyHeaders(); refreshChipsIn(t); }, 0);  // sticky headers + active-filter chips for the shown view
   }
 
@@ -2956,7 +3044,7 @@
           head: [["Product", "Vulnerability", "Sev", "CVSS", "Age(d)", "Fix"]], body: rows,
           columnStyles: { 1: { cellWidth: 58 }, 5: { cellWidth: 52 } } });
       } else {
-        doc.setFontSize(10); doc.setTextColor(120); doc.text("No findings returned (asset may not be on the UK console).", 14, 31);
+        doc.setFontSize(10); doc.setTextColor(120); doc.text("No findings returned (asset may not be on the EU console).", 14, 31);
       }
     });
     doc.save(name);
@@ -4127,6 +4215,537 @@
     const groups = fleetGroups();
     downloadCSV("rapid7-fleet.csv", [dimLabel, "assets", "critical", "severe", "risk", "exploited", "agentless"],
       groups.map(g => [g.name, g.assets, g.critical, g.severe, g.risk, g.exploited, g.agentless]));
+  }
+
+  /* ---------- Aged vulnerabilities — cleanup worklist (Rapid7 EU console sweep) ---------- */
+  let agedVulns = [], agedFetchedAt = null, agedScanned = null, agedLoaded = false, agedControlsBuilt = false;
+  let agedExpanded = new Set();          // expanded vuln vids
+  let agedProdExpanded = new Set();      // expanded product groups
+  const SEV_RANK = { critical: 0, severe: 1, moderate: 2, low: 3 };
+  const SEV_BY_RANK = [["Critical", "critical"], ["Severe", "high"], ["Moderate", "medium"], ["Low", "low"]];
+  const cveYear = cve => { const m = /CVE-(\d{4})-/i.exec(cve || ""); return m ? +m[1] : null; };
+  const AGE_BUCKET = a => a >= 730 ? "2y+" : a >= 365 ? "1-2y" : a >= 180 ? "180d-1y" : "90-180d";
+  const AGED_SEVCLASS = { critical: "critical", severe: "high", moderate: "medium", low: "low" };
+  const agedSev = v => v.severity || "Unrated";                       // display + filter key
+  const agedSevClass = v => AGED_SEVCLASS[(v.severity || "").toLowerCase()] || "low";
+  const agedAnnKey = v => "vuln:" + ((v.cve && v.cve[0]) ? v.cve[0] : v.vid);   // annotate by CVE (stable), else vid
+  const agedSuppressed = v => { const a = annOf(agedAnnKey(v)); return !!(a && ANN_SUPPRESS.has(a.status)); };
+  const debouncedRenderAged = debounce(() => renderAged(), 160);
+  // Per-device facts the console sweep doesn't carry (owning team, IP) come from the Rapid7
+  // asset cache, joined on short hostname — already client-side, so no extra call and no VPN.
+  let agedAssetMap = null;
+  function agedAssetMapGet() {
+    if (agedAssetMap && agedAssetMap.size) return agedAssetMap;
+    const m = new Map();
+    (rapid7Assets || []).forEach(a => {
+      const h = shortHost(a.host_name);
+      if (!h) return;
+      const prev = m.get(h);
+      if (!prev || (!prev.owner && a.owner)) m.set(h, a);   // prefer the record that names an owner
+    });
+    if (m.size) agedAssetMap = m;                // only memoise once assets are actually loaded
+    return m;
+  }
+  const agedAssetOf = host => agedAssetMapGet().get(shortHost(host)) || null;
+  const agedOwner = host => (agedAssetOf(host) || {}).owner || "";
+  const agedIp = host => (agedAssetOf(host) || {}).ip || "";
+
+  async function loadAgedVulns() {
+    if (agedLoaded) { renderAged(); return; }
+    agedLoaded = true;
+    try {
+      const b = await (await fetch("/api/aged-vulns")).json();
+      agedVulns = b.vulns || [];
+      agedFetchedAt = b.fetched_at;
+      agedScanned = b.scanned_assets;
+    } catch (e) { /* empty-state renders below */ }
+    await loadRapid7();                          // the owner/team join needs the asset cache (guarded, no re-fetch)
+    if (!agedControlsBuilt && agedVulns.length) {
+      const order = ["Critical", "Severe", "Moderate", "Unrated"];
+      const sevs = [...new Set(agedVulns.map(agedSev))].sort((a, b) => (order.indexOf(a) + 1 || 9) - (order.indexOf(b) + 1 || 9));
+      msInit("asev", sevs, () => renderAged());
+      msInit("aprod", [...new Set(agedVulns.map(v => v.product).filter(Boolean))].sort(), () => renderAged());
+      const owners = new Set();                  // only teams that actually own an aged finding
+      agedVulns.forEach(v => v.devices.forEach(d => { const o = agedOwner(d.host); if (o) owners.add(o); }));
+      msInit("aown", [...owners].sort(), () => renderAged());
+      agedControlsBuilt = true;
+    }
+    renderAged();
+  }
+  function agedFilteredRows() {
+    const q = (document.getElementById("aged-search").value || "").trim().toLowerCase();
+    const floor = +(document.getElementById("aged-floor").value || 180);
+    const sev = msGet("asev"), prod = msGet("aprod"), own = msGet("aown");
+    const openOnly = document.getElementById("aged-open-only").checked;
+    let rows = agedVulns.filter(v => {
+      if ((v.oldest_age_days || 0) < floor) return false;
+      if (sev.size && !sev.has(agedSev(v))) return false;
+      if (prod.size && !prod.has(v.product)) return false;
+      if (openOnly && agedSuppressed(v)) return false;
+      if (q && !(((v.cve || []).join(" ") + " " + v.product + " " + (v.title || "")).toLowerCase().includes(q))) return false;
+      return true;
+    });
+    if (own.size) {
+      // Narrow each vuln to the selected team's devices and recount, so the page reads as
+      // that team's worklist (counts, ages and the CSVs all follow). Device objects are
+      // reused by reference, so a fetched install path still shows through.
+      rows = rows.map(v => {
+        const devices = v.devices.filter(d => own.has(agedOwner(d.host)));
+        if (!devices.length) return null;
+        return Object.assign({}, v, {
+          devices, device_count: devices.length,
+          oldest_age_days: Math.max(...devices.map(d => d.age_days || 0)),
+        });
+      }).filter(Boolean).filter(v => (v.oldest_age_days || 0) >= floor);   // team's own oldest may fall under the floor
+    }
+    return rows.sort((a, b) => (b.oldest_age_days || 0) - (a.oldest_age_days || 0) || (b.device_count || 0) - (a.device_count || 0));
+  }
+  // Resolve a device host to an in-app detail modal, if we hold that asset anywhere.
+  // Console sweep gives only host names, so match by short hostname: exposure modal first
+  // (same Rapid7 data), else the patch deep-dive. Returns an onclick string or null (plain text).
+  function agedDeviceOnclick(host) {
+    const sh = shortHost(host);
+    const r7 = (rapid7Assets || []).find(x => shortHost(x.host_name) === sh);
+    if (r7) return `event.stopPropagation();openModal('${encodeURIComponent(r7.rapid7_id)}')`;
+    const p = (allPatches || []).find(p => shortHost(p.asset) === sh);
+    if (p) return `event.stopPropagation();openAsset('${encodeURIComponent(p.asset)}')`;
+    return null;
+  }
+  function agedDevicesHtml(v) {
+    const CAP = 40;
+    const list = v.devices.slice(0, CAP).map(d => {
+      const oc = agedDeviceOnclick(d.host);
+      const ip = agedIp(d.host);
+      const tip = (ip ? ip + " · " : "") + "open device detail";
+      const name = oc ? `<a class="mono devlink" onclick="${oc}" title="${esc(tip)}">${esc(d.host)}</a>` : `<span class="mono" title="${esc(ip)}">${esc(d.host)}</span>`;
+      const fp = d.path ? ` · <span class="mono" title="Install path">${esc(d.path)}</span>` : "";
+      const ow = agedOwner(d.host);
+      const owt = ow ? `<span class="pill crit-none" title="Owning team (Rapid7)">${esc(ow)}</span>` : "";
+      return `<div class="uasset">${name}${owt}<span class="src">open <b>${d.age_days}d</b> (~${(d.age_days / 365).toFixed(1)}y) · since ${(d.since || "").slice(0, 10)}${fp}</span></div>`;
+    }).join("");
+    const more = v.devices.length > CAP ? `<div class="src" style="padding:5px 2px;">…and ${(v.devices.length - CAP).toLocaleString()} more devices — use ⤓ CSV for the full list.</div>` : "";
+    return `<div class="msub">Affected devices (${v.device_count.toLocaleString()}) · oldest first</div>` + list + more;
+  }
+  const agedPathsDone = new Set();
+  // Live, VPN-gated: fetch install paths for ONE vuln from the console finding proof.
+  // Populates d.path on the vuln's devices (rendered under the CVE), TTL-cached server-side.
+  async function fetchAgedPaths(encVid, btn) {
+    const vid = decodeURIComponent(encVid);
+    const v = agedVulns.find(x => x.vid === vid);
+    if (!v) return;
+    if (btn) { btn.disabled = true; btn.textContent = "…"; }
+    try {
+      const j = await (await fetch("/api/aged-vuln-paths?vid=" + encodeURIComponent(vid))).json();
+      const paths = j.paths || {};
+      let n = 0;
+      v.devices.forEach(d => { const p = paths[d.host] || paths[shortHost(d.host)]; if (p) { d.path = p; n++; } });
+      agedPathsDone.add(vid);
+      agedExpanded.add(vid);                 // make sure the devices (with paths) are visible
+      renderAged();
+      const note = j.note || "";
+      if (n) toast("Install paths", `${n} device${n === 1 ? "" : "s"} located for ${(v.cve && v.cve[0]) || vid}`, "ok", 2600);
+      else if (/vpn|creds|reachable/i.test(note)) toast("Can't reach the console", note, "warn", 3200);
+      else toast("No install path", "This vuln type exposes none (config / OS / protocol).", "warn", 2800);
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = "⌕ paths"; }
+      toast("Path lookup failed", "Are you on the EU VPN?", "err", 2800);
+    }
+  }
+  // one CVE row inside a product group
+  function renderAgedVulnRow(v) {
+    const open = agedExpanded.has(v.vid);
+    const cve = (v.cve && v.cve[0]) ? v.cve[0] : v.vid;
+    const cy = cveYear(cve);
+    const ak = agedAnnKey(v);
+    return `<div class="ugroup"><div class="ugroup-head" onclick="toggleAged('${encodeURIComponent(v.vid)}')">
+      <span class="caret">${open ? "▾" : "▸"}</span>
+      <span class="pill sev-${agedSevClass(v)}">${esc(agedSev(v))}</span>
+      <div><div class="ugroup-title">${esc(cve)}</div><div class="ugroup-sub">${esc(v.title || "")}</div></div>
+      <div class="ugroup-meta">
+        <button class="linkbtn" title="Copy ${esc(cve)} to clipboard" onclick="event.stopPropagation();copyAgedCve('${esc(cve)}')">⧉</button>
+        <button class="linkbtn" title="Export this vuln's affected devices (CSV)" onclick="event.stopPropagation();exportVulnDevicesCSV('${encodeURIComponent(v.vid)}')">⤓</button>
+        <button class="linkbtn" title="Look up install paths for this vuln (live EU console — needs the VPN)" onclick="event.stopPropagation();fetchAgedPaths('${encodeURIComponent(v.vid)}',this)">${agedPathsDone.has(v.vid) ? "⌕ paths ✓" : "⌕ paths"}</button>
+        ${annOf(ak) ? annBadge(ak) : annEditBtn(ak, cve)}${cy ? `<span class="pill crit-none" title="Publicly disclosed ${cy}">CVE ${cy}</span>` : ""}<span class="ucount" title="Longest a device has had this open">${(v.oldest_age_days / 365).toFixed(1)}y</span><span class="src">open</span><span class="pill sev-medium">${(v.device_count || 0).toLocaleString()} dev${v.device_count === 1 ? "" : "s"}</span></div>
+    </div>${open ? `<div class="ugroup-body">${agedDevicesHtml(v)}</div>` : ""}</div>`;
+  }
+  function renderAgedTop5() {
+    const box = document.getElementById("aged-top5");
+    if (!box) return;
+    if (!agedVulns.length) { box.innerHTML = ""; return; }
+    const top = agedVulns.slice().sort((a, b) => (b.oldest_age_days || 0) - (a.oldest_age_days || 0)).slice(0, 5);
+    const max = top[0] ? (top[0].oldest_age_days || 1) : 1;
+    box.innerHTML = `<div class="top5-box"><div class="msub" style="margin:0 0 6px;">Top 5 oldest open vulnerabilities · click to filter</div>` +
+      top.map(v => {
+        const cve = (v.cve && v.cve[0]) ? v.cve[0] : v.vid;
+        const w = Math.max(6, Math.round((v.oldest_age_days / max) * 100));
+        const col = v.oldest_age_days >= 730 ? "var(--crit)" : "var(--high)";
+        return `<div class="top5-row"><span class="top5-label" title="${esc(v.title || "")}" onclick="agedJumpTo('${encodeURIComponent(cve)}')"><span class="pill sev-${agedSevClass(v)}">${esc(agedSev(v))}</span> ${esc(v.product)} · ${esc(cve)}</span><span class="top5-track"><span class="top5-fill" style="width:${w}%;background:${col};"></span></span><span class="top5-age">${(v.oldest_age_days / 365).toFixed(1)}y · ${v.oldest_age_days.toLocaleString()}d</span></div>`;
+      }).join("") + `</div>`;
+  }
+  function agedJumpTo(encCve) { document.getElementById("aged-search").value = decodeURIComponent(encCve); document.getElementById("aged-floor").value = "90"; renderAged(); }
+  function agedSetFloor(days) { document.getElementById("aged-floor").value = String(days); renderAged(); }
+  function agedFilterCritOld() {
+    document.getElementById("aged-floor").value = "365";
+    const st = MS["asev"];
+    if (st) { st.selected = new Set(st.values.filter(x => ["Critical", "Severe"].includes(x))); msRenderMenu("asev"); msUpdateLabel("asev"); }
+    renderAged();
+  }
+  function copyAgedCve(cve) {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(cve).then(() => toast("Copied", cve, "ok", 1500));
+  }
+  function copyProductCves(encProd) {
+    const prod = decodeURIComponent(encProd);
+    const cves = [...new Set(agedFilteredRows().filter(v => v.product === prod).flatMap(v => (v.cve && v.cve.length) ? v.cve : [v.vid]))];
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(cves.join("\n")).then(() => toast("Copied", `${cves.length} CVE${cves.length === 1 ? "" : "s"} for ${prod}`, "ok", 1800));
+  }
+  function exportVulnDevicesCSV(encVid) {
+    const vid = decodeURIComponent(encVid);
+    // use the filtered view first, so an active Owner filter exports just that team's devices
+    const v = agedFilteredRows().find(x => x.vid === vid) || agedVulns.find(x => x.vid === vid);
+    if (!v) return;
+    const cve = (v.cve && v.cve[0]) ? v.cve[0] : v.vid;
+    const headers = ["host", "ip", "owner", "open_age_days", "open_age_years", "since", "install_path"];
+    const rows = v.devices.slice().sort((a, b) => (b.age_days || 0) - (a.age_days || 0))
+      .map(d => [d.host, agedIp(d.host), agedOwner(d.host), d.age_days, (d.age_days / 365).toFixed(1), (d.since || "").slice(0, 10), d.path || ""]);
+    downloadCSV(`devices-${cve.replace(/[^A-Za-z0-9._-]/g, "_")}.csv`, headers, rows);
+  }
+  function renderAged() {
+    const fresh = document.getElementById("aged-freshness");
+    if (fresh) {
+      fresh.innerHTML = (agedVulns.length && agedFetchedAt)
+        ? `<span class="fresh-badge ok">live</span> EU console · ${(agedScanned || "?").toLocaleString()} assets swept · ${(() => { const m = Math.round((Date.now() - new Date(agedFetchedAt).getTime()) / 60000); return m < 60 ? m + " min" : Math.round(m / 60) + " h"; })()} ago`
+        : `<span class="fresh-badge stale">no data</span> Press “Sweep EU console” (EU VPN, ~72s)`;
+    }
+    const summary = document.getElementById("aged-summary");
+    const box = document.getElementById("aged-list");
+    if (!box) return;
+    if (!agedVulns.length) {
+      if (summary) summary.innerHTML = "";
+      renderAgedTop5();
+      box.innerHTML = agedLoaded
+        ? `<div class="empty" style="text-align:left;line-height:1.6;padding:26px 18px;"><b>No aged-vulnerability data cached yet.</b><br>This page reads a saved sweep of the EU on-prem Rapid7 console. Get on the <b>EU VPN</b>, then press <b>↻ Sweep EU console</b> above — it takes ~72s for a large estate and won't run on its own. You decide when it happens.</div>`
+        : `<div class="loading">Loading cached sweep…</div>`;
+      return;
+    }
+    if (summary) {
+      const bc = { "2y+": 0, "1-2y": 0, "180d-1y": 0, "90-180d": 0 };
+      agedVulns.forEach(v => bc[AGE_BUCKET(v.oldest_age_days || 0)]++);
+      const critOld = agedVulns.filter(v => ["critical", "severe"].includes((v.severity || "").toLowerCase()) && (v.oldest_age_days || 0) >= 365).length;
+      summary.innerHTML = `
+        <div class="cov gap" style="cursor:pointer;" title="Filter to items open 2+ years" onclick="agedSetFloor(730)"><div class="ctitle">${bc["2y+"].toLocaleString()}</div><div class="csys">Open 2+ years</div></div>
+        <div class="cov" style="cursor:pointer;" title="Filter to items open 1+ year" onclick="agedSetFloor(365)"><div class="ctitle">${bc["1-2y"].toLocaleString()}</div><div class="csys">Open 1–2 years</div></div>
+        <div class="cov" style="cursor:pointer;" title="Filter to items open 180+ days" onclick="agedSetFloor(180)"><div class="ctitle">${bc["180d-1y"].toLocaleString()}</div><div class="csys">Open 180 days–1 year</div></div>
+        <div class="cov ${critOld ? "gap" : ""}" style="cursor:pointer;" title="Filter to Critical/Severe open 1+ year" onclick="agedFilterCritOld()"><div class="ctitle">${critOld.toLocaleString()}</div><div class="csys">Critical/Severe · 1+ year old</div></div>`;
+    }
+    renderAgedTop5();
+    const rows = agedFilteredRows();
+    const note = `<p class="sub" style="margin:0 0 10px;">Grouped by <b>product</b> — worst severity first, then oldest. <b>Open age</b> = how long Rapid7 has continuously seen this on a device. <b>CVE year</b> = public disclosure year. Per row: <b>⧉</b> copy CVE, <b>⤓</b> export that vuln's devices, <b>✎</b> annotate (raised / risk-accepted / decommissioned → tick “to action only” to hide).</p>`;
+    if (!rows.length) { box.innerHTML = note + `<div class="empty">Nothing matches these filters.</div>`; return; }
+    // group filtered vulns by product
+    const groups = new Map();
+    rows.forEach(v => { const p = v.product || "Other"; (groups.get(p) || groups.set(p, []).get(p)).push(v); });
+    const prods = [...groups.entries()].map(([product, vulns]) => {
+      const oldest = Math.max(...vulns.map(v => v.oldest_age_days || 0));
+      const worst = Math.min(...vulns.map(v => SEV_RANK[(v.severity || "").toLowerCase()] ?? 9));
+      const dev = new Set(); vulns.forEach(v => v.devices.forEach(d => dev.add(shortHost(d.host))));
+      vulns.sort((a, b) => (b.oldest_age_days || 0) - (a.oldest_age_days || 0) || (b.device_count || 0) - (a.device_count || 0));
+      return { product, vulns, oldest, worst, devices: dev.size };
+    }).sort((a, b) => a.worst - b.worst || b.oldest - a.oldest || b.vulns.length - a.vulns.length);
+    const capd = prods.slice(0, ROW_CAP);
+    box.innerHTML = note + capd.map(P => {
+      const open = agedProdExpanded.has(P.product);
+      const wb = SEV_BY_RANK[P.worst] || ["Unrated", "low"];
+      return `<div class="ugroup"><div class="ugroup-head" onclick="toggleAgedProd('${encodeURIComponent(P.product)}')">
+        <span class="caret">${open ? "▾" : "▸"}</span>
+        <span class="pill sev-${wb[1]}">${wb[0]}</span>
+        <div><div class="ugroup-title">${esc(P.product)}</div><div class="ugroup-sub" style="font-family:inherit;">${P.vulns.length} CVE${P.vulns.length === 1 ? "" : "s"} · ${P.devices.toLocaleString()} device${P.devices === 1 ? "" : "s"} affected</div></div>
+        <div class="ugroup-meta"><button class="linkbtn" title="Copy every CVE in this product" onclick="event.stopPropagation();copyProductCves('${encodeURIComponent(P.product)}')">⧉ CVEs</button><span class="ucount" title="Oldest open finding in this product">${(P.oldest / 365).toFixed(1)}y</span><span class="src">oldest</span></div>
+      </div>${open ? `<div class="ugroup-body" style="background:var(--surface);padding:0 0 6px 26px;">${P.vulns.map(renderAgedVulnRow).join("")}</div>` : ""}</div>`;
+    }).join("") + (prods.length > capd.length ? `<div style="text-align:center;padding:10px;color:var(--muted);font-size:12.5px;">Showing ${capd.length.toLocaleString()} of ${prods.length.toLocaleString()} products — narrow with the filters above, or ⤓ CSV for all.</div>` : "");
+  }
+  function toggleAged(enc) { const k = decodeURIComponent(enc); agedExpanded.has(k) ? agedExpanded.delete(k) : agedExpanded.add(k); renderAged(); }
+  function toggleAgedProd(enc) { const k = decodeURIComponent(enc); agedProdExpanded.has(k) ? agedProdExpanded.delete(k) : agedProdExpanded.add(k); renderAged(); }
+  function clearAgedFilters() {
+    document.getElementById("aged-search").value = "";
+    document.getElementById("aged-floor").value = "180";
+    document.getElementById("aged-open-only").checked = false;
+    msClear("asev"); msClear("aprod"); msClear("aown"); renderAged();
+  }
+  async function sweepAged(btn) {
+    await runRefresh("aged", btn);                 // POST /api/refresh?source=aged (server-side, ~72s, VPN)
+    agedLoaded = false; agedControlsBuilt = false; // re-read the freshly-swept cache
+    loadAgedVulns();
+  }
+  function exportAgedCSV() {
+    const rows = agedFilteredRows();
+    const headers = ["product", "cve", "title", "severity", "open_age_days", "open_age_years", "cve_year", "device_count", "owners", "devices", "annotation"];
+    downloadCSV("aged-vulnerabilities.csv", headers, rows.map(v => [
+      v.product, (v.cve || []).join("; "), v.title, agedSev(v), v.oldest_age_days, (v.oldest_age_days / 365).toFixed(1),
+      cveYear((v.cve || [])[0]) || "", v.device_count,
+      [...new Set(v.devices.map(d => agedOwner(d.host)).filter(Boolean))].join("; "),
+      v.devices.map(d => { const ip = agedIp(d.host); return `${d.host}${ip ? " [" + ip + "]" : ""} (${d.age_days}d)`; }).join("; "),
+      (annOf(agedAnnKey(v)) || {}).status || ""]));
+  }
+  function exportAgedPDF() {
+    const rows = agedFilteredRows();
+    const headers = ["Product", "CVE", "Severity", "Open (yrs)", "Devices"];
+    makePDF("Aged vulnerabilities — EU console cleanup", headers,
+      rows.map(v => [v.product, (v.cve || [])[0] || v.vid, agedSev(v), (v.oldest_age_days / 365).toFixed(1), v.device_count]),
+      "aged-vulnerabilities.pdf");
+  }
+
+  /* ---------- Patch Tuesday — monthly release tracking (EU console sweep, cache-served) ---------- */
+  // Same cache-served sweep as Aged vulns (source=pt on the server) but sliced by month instead of
+  // by age. Classification is client-side: the API hands us the vuln list + the last 6 Patch Tuesday
+  // dates (pt_dates, newest first) and we bucket each vuln against the SELECTED cycle's window.
+  let ptVulns = [], ptDates = [], ptFetchedAt = null, ptScanned = null, ptLoaded = false, ptControlsBuilt = false;
+  let ptSelIdx = 0;                      // index into ptDates for the selected cycle (0 = newest)
+  let ptBucket = "pt";                   // "pt" | "other" | "both"
+  let ptExpanded = new Set();            // expanded vuln vids
+  let ptProdExpanded = new Set();        // expanded product groups
+  const ptDatePart = s => (s || "").slice(0, 10);
+  const ptTodayPlus1 = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
+  const ptMonthLabel = d => { const dt = new Date(d + "T00:00:00"); return dt.toLocaleDateString(undefined, { month: "short", year: "numeric" }); };
+  const debouncedRenderPT = debounce(() => renderPT(), 160);
+
+  async function loadPT() {
+    if (ptLoaded) { renderPT(); return; }
+    ptLoaded = true;
+    try {
+      const b = await (await fetch("/api/patch-tuesday")).json();
+      ptVulns = b.vulns || [];
+      ptFetchedAt = b.fetched_at;
+      ptScanned = b.scanned_assets;
+      ptDates = b.pt_dates || [];
+    } catch (e) { /* empty-state renders below */ }
+    await loadRapid7();                  // the owner/team join needs the asset cache (guarded, no re-fetch)
+    if (!ptControlsBuilt && ptVulns.length) {
+      const order = ["Critical", "Severe", "Moderate", "Unrated"];
+      const sevs = [...new Set(ptVulns.map(agedSev))].sort((a, b) => (order.indexOf(a) + 1 || 9) - (order.indexOf(b) + 1 || 9));
+      msInit("ptsev", sevs, () => renderPT());
+      const owners = new Set();          // only teams that actually own a Patch-Tuesday-window finding
+      ptVulns.forEach(v => v.devices.forEach(d => { const o = agedOwner(d.host); if (o) owners.add(o); }));
+      msInit("ptown", [...owners].sort(), () => renderPT());
+      ptControlsBuilt = true;
+    }
+    if (ptSelIdx >= ptDates.length) ptSelIdx = 0;   // guard a shorter list after a re-sweep
+    renderPT();
+  }
+  // Classify every vuln against ONE cycle's window: [PT_m, next newer PT date) — or today+1d for the
+  // newest cycle. "pt" = published that exact Patch Tuesday date. "other" = a genuinely new arrival in
+  // this window that wasn't part of the wave (published on a different cycle's PT date belongs to that
+  // cycle only, so it's excluded here even if first_seen falls in this window).
+  function ptClassified(idx) {
+    const PT_m = ptDates[idx];
+    if (!PT_m) return [];
+    const windowEnd = idx > 0 ? ptDates[idx - 1] : ptTodayPlus1();
+    const ptSet = new Set(ptDates);
+    const out = [];
+    ptVulns.forEach(v => {
+      const pub = ptDatePart(v.published);
+      if (pub === PT_m) { out.push({ v, bucket: "pt", tag: null }); return; }
+      if (ptSet.has(pub)) return;                  // belongs to a different cycle's Patch Tuesday only
+      const fs = ptDatePart(v.first_seen);
+      if (fs && fs >= PT_m && fs < windowEnd) {
+        const tag = (pub && pub >= PT_m) ? "new vuln" : "older vuln · newly detected";
+        out.push({ v, bucket: "other", tag });
+      }
+    });
+    return out;
+  }
+  function ptFilteredRows() {
+    const classified = ptClassified(ptSelIdx);
+    const q = (document.getElementById("pt-search").value || "").trim().toLowerCase();
+    const sev = msGet("ptsev"), own = msGet("ptown");
+    const openOnly = document.getElementById("pt-open-only").checked;
+    let rows = classified.filter(r => {
+      if (ptBucket !== "both" && r.bucket !== ptBucket) return false;
+      const v = r.v;
+      if (sev.size && !sev.has(agedSev(v))) return false;
+      if (openOnly && agedSuppressed(v)) return false;
+      if (q && !(((v.cve || []).join(" ") + " " + v.product + " " + (v.title || "")).toLowerCase().includes(q))) return false;
+      return true;
+    });
+    if (own.size) {
+      // Narrow each vuln to the selected team's devices and recount, same pattern as agedFilteredRows.
+      rows = rows.map(r => {
+        const devices = r.v.devices.filter(d => own.has(agedOwner(d.host)));
+        if (!devices.length) return null;
+        return Object.assign({}, r, { v: Object.assign({}, r.v, { devices, device_count: devices.length }) });
+      }).filter(Boolean);
+    }
+    return rows.sort((a, b) => (b.v.device_count || 0) - (a.v.device_count || 0)
+      || (SEV_RANK[(a.v.severity || "").toLowerCase()] ?? 9) - (SEV_RANK[(b.v.severity || "").toLowerCase()] ?? 9));
+  }
+  function ptDevicesHtml(v) {
+    const CAP = 40;
+    const list = v.devices.slice(0, CAP).map(d => {
+      const oc = agedDeviceOnclick(d.host);
+      const ip = agedIp(d.host);
+      const tip = (ip ? ip + " · " : "") + "open device detail";
+      const name = oc ? `<a class="mono devlink" onclick="${oc}" title="${esc(tip)}">${esc(d.host)}</a>` : `<span class="mono" title="${esc(ip)}">${esc(d.host)}</span>`;
+      const ow = agedOwner(d.host);
+      const owt = ow ? `<span class="pill crit-none" title="Owning team (Rapid7)">${esc(ow)}</span>` : "";
+      return `<div class="uasset">${name}${owt}<span class="src">open <b>${d.age_days}d</b> · since ${(d.since || "").slice(0, 10)}</span></div>`;
+    }).join("");
+    const more = v.devices.length > CAP ? `<div class="src" style="padding:5px 2px;">…and ${(v.devices.length - CAP).toLocaleString()} more devices — use ⤓ CSV for the full list.</div>` : "";
+    return `<div class="msub">Affected devices (${v.device_count.toLocaleString()})</div>` + list + more;
+  }
+  // one CVE row inside a product group
+  function renderPTVulnRow(r) {
+    const v = r.v;
+    const open = ptExpanded.has(v.vid);
+    const cve = (v.cve && v.cve[0]) ? v.cve[0] : v.vid;
+    const ak = agedAnnKey(v);              // same "vuln:"+CVE scheme as Aged — risk-accept suppresses on both pages
+    const pubDate = ptDatePart(v.published);
+    const tagTip = r.tag === "new vuln" ? "Published on/after this cycle's Patch Tuesday, but not that date itself"
+      : r.tag ? "Published before this cycle (or no publish date) — newly detected on a device in this window" : "";
+    const tagPill = r.tag ? `<span class="pill crit-none" title="${esc(tagTip)}">${esc(r.tag)}</span>` : "";
+    return `<div class="ugroup"><div class="ugroup-head" onclick="togglePT('${encodeURIComponent(v.vid)}')">
+      <span class="caret">${open ? "▾" : "▸"}</span>
+      <span class="pill sev-${agedSevClass(v)}">${esc(agedSev(v))}</span>
+      <div><div class="ugroup-title">${esc(cve)}</div><div class="ugroup-sub">${esc(v.title || "")}</div></div>
+      <div class="ugroup-meta">
+        <button class="linkbtn" title="Copy ${esc(cve)} to clipboard" onclick="event.stopPropagation();copyPTCve('${esc(cve)}')">⧉</button>
+        <button class="linkbtn" title="Export this vuln's affected devices (CSV)" onclick="event.stopPropagation();exportPTVulnDevicesCSV('${encodeURIComponent(v.vid)}')">⤓</button>
+        ${annOf(ak) ? annBadge(ak) : annEditBtn(ak, cve)}${tagPill}${pubDate ? `<span class="pill crit-none" title="Publish date">pub ${esc(pubDate)}</span>` : ""}<span class="pill sev-medium">${(v.device_count || 0).toLocaleString()} dev${v.device_count === 1 ? "" : "s"}</span></div>
+    </div>${open ? `<div class="ugroup-body">${ptDevicesHtml(v)}</div>` : ""}</div>`;
+  }
+  function ptSelectMonth(i) {
+    if (i === ptSelIdx) return;
+    ptSelIdx = i;
+    ptExpanded.clear(); ptProdExpanded.clear();   // new cycle context — don't carry over stale expand state
+    renderPT();
+  }
+  function ptSelectBucket(b) { ptBucket = b; renderPT(); }
+  function renderPTMonths() {
+    const box = document.getElementById("pt-months");
+    if (!box) return;
+    box.innerHTML = ptDates.map((d, i) =>
+      `<button class="ptchip ${i === ptSelIdx ? "btn btn-primary" : "csv-btn"}" onclick="ptSelectMonth(${i})">${esc(ptMonthLabel(d))}</button>`).join("");
+  }
+  function renderPTBucketChips(counts) {
+    const box = document.getElementById("pt-bucket");
+    if (!box) return;
+    const opts = [["pt", `Patch Tuesday (${counts.pt.toLocaleString()})`], ["other", `Other new (${counts.other.toLocaleString()})`], ["both", "Both"]];
+    box.innerHTML = opts.map(([b, label]) =>
+      `<button class="ptchip ${ptBucket === b ? "btn btn-primary" : "csv-btn"}" onclick="ptSelectBucket('${b}')">${esc(label)}</button>`).join("");
+  }
+  function renderPTSummary() {
+    const box = document.getElementById("pt-summary");
+    if (!box) return;
+    const classified = ptClassified(ptSelIdx);
+    const ptRows = classified.filter(r => r.bucket === "pt").map(r => r.v);
+    const otherRows = classified.filter(r => r.bucket === "other").map(r => r.v);
+    const devs = new Set(); ptRows.forEach(v => v.devices.forEach(d => devs.add(shortHost(d.host))));
+    const critSevere = ptRows.filter(v => ["critical", "severe"].includes((v.severity || "").toLowerCase())).length;
+    box.innerHTML = `
+      <div class="cov"><div class="ctitle">${ptRows.length.toLocaleString()}</div><div class="csys">PT vulns still open</div></div>
+      <div class="cov"><div class="ctitle">${devs.size.toLocaleString()}</div><div class="csys">Devices affected</div></div>
+      <div class="cov ${critSevere ? "gap" : ""}"><div class="ctitle">${critSevere.toLocaleString()}</div><div class="csys">Critical/Severe in wave</div></div>
+      <div class="cov"><div class="ctitle">${otherRows.length.toLocaleString()}</div><div class="csys">Other new in window</div></div>`;
+  }
+  function copyPTCve(cve) {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(cve).then(() => toast("Copied", cve, "ok", 1500));
+  }
+  function copyPTProductCves(encProd) {
+    const prod = decodeURIComponent(encProd);
+    const cves = [...new Set(ptFilteredRows().filter(r => r.v.product === prod).flatMap(r => (r.v.cve && r.v.cve.length) ? r.v.cve : [r.v.vid]))];
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(cves.join("\n")).then(() => toast("Copied", `${cves.length} CVE${cves.length === 1 ? "" : "s"} for ${prod}`, "ok", 1800));
+  }
+  function exportPTVulnDevicesCSV(encVid) {
+    const vid = decodeURIComponent(encVid);
+    // use the filtered view first, so an active Owner filter exports just that team's devices
+    const found = ptFilteredRows().find(x => x.v.vid === vid);
+    const v = found ? found.v : ptVulns.find(x => x.vid === vid);
+    if (!v) return;
+    const cve = (v.cve && v.cve[0]) ? v.cve[0] : v.vid;
+    const headers = ["host", "ip", "owner", "open_age_days", "since"];
+    const rows = v.devices.slice().sort((a, b) => (b.age_days || 0) - (a.age_days || 0))
+      .map(d => [d.host, agedIp(d.host), agedOwner(d.host), d.age_days, (d.since || "").slice(0, 10)]);
+    downloadCSV(`devices-${cve.replace(/[^A-Za-z0-9._-]/g, "_")}.csv`, headers, rows);
+  }
+  function renderPT() {
+    const fresh = document.getElementById("pt-freshness");
+    if (fresh) {
+      fresh.innerHTML = (ptVulns.length && ptFetchedAt)
+        ? `<span class="fresh-badge ok">live</span> EU console · ${(ptScanned || "?").toLocaleString()} assets swept · ${(() => { const m = Math.round((Date.now() - new Date(ptFetchedAt).getTime()) / 60000); return m < 60 ? m + " min" : Math.round(m / 60) + " h"; })()} ago`
+        : `<span class="fresh-badge stale">no data</span> Press “Sweep EU console” (EU VPN, ~72s)`;
+    }
+    const monthsBox = document.getElementById("pt-months");
+    const bucketBox = document.getElementById("pt-bucket");
+    const summary = document.getElementById("pt-summary");
+    const box = document.getElementById("pt-list");
+    if (!box) return;
+    if (!ptDates.length) {
+      if (monthsBox) monthsBox.innerHTML = "";
+      if (bucketBox) bucketBox.innerHTML = "";
+      if (summary) summary.innerHTML = "";
+      box.innerHTML = ptLoaded
+        ? `<div class="empty" style="text-align:left;line-height:1.6;padding:26px 18px;"><b>No Patch Tuesday data cached yet.</b><br>This page reads a saved sweep of the EU on-prem Rapid7 console. Get on the <b>EU VPN</b>, then press <b>↻ Sweep EU console</b> above — it takes ~72s for a large estate and won't run on its own. You decide when it happens.</div>`
+        : `<div class="loading">Loading cached sweep…</div>`;
+      return;
+    }
+    renderPTMonths();
+    const classified = ptClassified(ptSelIdx);
+    renderPTBucketChips({ pt: classified.filter(r => r.bucket === "pt").length, other: classified.filter(r => r.bucket === "other").length });
+    renderPTSummary();
+    const rows = ptFilteredRows();
+    const note = `<p class="sub" style="margin:0 0 10px;">Grouped by <b>product</b> — most devices first, then severity. <b>Patch Tuesday</b> = published the same day as ${esc(ptMonthLabel(ptDates[ptSelIdx]))}'s release. <b>Other new</b> = first seen in this cycle's window but not part of the wave. Per row: <b>⧉</b> copy CVE, <b>⤓</b> export that vuln's devices, <b>✎</b> annotate (raised / risk-accepted / decommissioned → tick “to action only” to hide).</p>`;
+    if (!rows.length) { box.innerHTML = note + `<div class="empty">Nothing matches these filters.</div>`; return; }
+    // group filtered vulns by product
+    const groups = new Map();
+    rows.forEach(r => { const p = r.v.product || "Other"; (groups.get(p) || groups.set(p, []).get(p)).push(r); });
+    const prods = [...groups.entries()].map(([product, items]) => {
+      const worst = Math.min(...items.map(r => SEV_RANK[(r.v.severity || "").toLowerCase()] ?? 9));
+      const dev = new Set(); items.forEach(r => r.v.devices.forEach(d => dev.add(shortHost(d.host))));
+      const pubs = [...new Set(items.map(r => ptDatePart(r.v.published)).filter(Boolean))].sort();
+      items.sort((a, b) => (b.v.device_count || 0) - (a.v.device_count || 0) || (SEV_RANK[(a.v.severity || "").toLowerCase()] ?? 9) - (SEV_RANK[(b.v.severity || "").toLowerCase()] ?? 9));
+      return { product, items, worst, devices: dev.size, oldestPub: pubs[0] || "", newestPub: pubs[pubs.length - 1] || "" };
+    }).sort((a, b) => a.worst - b.worst || b.devices - a.devices || b.items.length - a.items.length);
+    const capd = prods.slice(0, ROW_CAP);
+    box.innerHTML = note + capd.map(P => {
+      const open = ptProdExpanded.has(P.product);
+      const wb = SEV_BY_RANK[P.worst] || ["Unrated", "low"];
+      const pubInfo = P.oldestPub ? (P.oldestPub === P.newestPub ? `published ${P.oldestPub}` : `published ${P.oldestPub} – ${P.newestPub}`) : "";
+      return `<div class="ugroup"><div class="ugroup-head" onclick="togglePTProd('${encodeURIComponent(P.product)}')">
+        <span class="caret">${open ? "▾" : "▸"}</span>
+        <span class="pill sev-${wb[1]}">${wb[0]}</span>
+        <div><div class="ugroup-title">${esc(P.product)}</div><div class="ugroup-sub" style="font-family:inherit;">${P.items.length} CVE${P.items.length === 1 ? "" : "s"} · ${P.devices.toLocaleString()} device${P.devices === 1 ? "" : "s"} affected${pubInfo ? " · " + esc(pubInfo) : ""}</div></div>
+        <div class="ugroup-meta"><button class="linkbtn" title="Copy every CVE in this product" onclick="event.stopPropagation();copyPTProductCves('${encodeURIComponent(P.product)}')">⧉ CVEs</button></div>
+      </div>${open ? `<div class="ugroup-body" style="background:var(--surface);padding:0 0 6px 26px;">${P.items.map(renderPTVulnRow).join("")}</div>` : ""}</div>`;
+    }).join("") + (prods.length > capd.length ? `<div style="text-align:center;padding:10px;color:var(--muted);font-size:12.5px;">Showing ${capd.length.toLocaleString()} of ${prods.length.toLocaleString()} products — narrow with the filters above, or ⤓ CSV for all.</div>` : "");
+  }
+  function togglePT(enc) { const k = decodeURIComponent(enc); ptExpanded.has(k) ? ptExpanded.delete(k) : ptExpanded.add(k); renderPT(); }
+  function togglePTProd(enc) { const k = decodeURIComponent(enc); ptProdExpanded.has(k) ? ptProdExpanded.delete(k) : ptProdExpanded.add(k); renderPT(); }
+  function clearPTFilters() {
+    document.getElementById("pt-search").value = "";
+    document.getElementById("pt-open-only").checked = false;
+    msClear("ptsev"); msClear("ptown"); renderPT();
+  }
+  async function sweepPT(btn) {
+    await runRefresh("pt", btn);                  // POST /api/refresh?source=pt (server-side, ~72s, VPN)
+    ptLoaded = false; ptControlsBuilt = false;     // re-read the freshly-swept cache
+    loadPT();
+  }
+  function exportPTCSV() {
+    const rows = ptFilteredRows();
+    const headers = ["cycle", "bucket", "product", "cve", "title", "severity", "published", "first_seen", "device_count", "owners", "devices", "annotation"];
+    const cycle = ptDates[ptSelIdx] || "";
+    downloadCSV("patch-tuesday.csv", headers, rows.map(r => { const v = r.v; return [
+      cycle, r.bucket === "pt" ? "Patch Tuesday" : "Other new",
+      v.product, (v.cve || []).join("; "), v.title, agedSev(v),
+      ptDatePart(v.published), ptDatePart(v.first_seen), v.device_count,
+      [...new Set(v.devices.map(d => agedOwner(d.host)).filter(Boolean))].join("; "),
+      v.devices.map(d => { const ip = agedIp(d.host); return `${d.host}${ip ? " [" + ip + "]" : ""} (${d.age_days}d)`; }).join("; "),
+      (annOf(agedAnnKey(v)) || {}).status || ""]; }));
+  }
+  function exportPTPDF() {
+    const rows = ptFilteredRows();
+    const headers = ["Bucket", "Product", "CVE", "Severity", "Published", "Devices"];
+    makePDF(`Patch Tuesday — ${ptMonthLabel(ptDates[ptSelIdx] || ptTodayPlus1())}`, headers,
+      rows.map(r => { const v = r.v; return [r.bucket === "pt" ? "Patch Tuesday" : "Other new", v.product, (v.cve || [])[0] || v.vid, agedSev(v), ptDatePart(v.published), v.device_count]; }),
+      "patch-tuesday.pdf");
   }
 
   /* ---------- load patch (sample) data ---------- */

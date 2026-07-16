@@ -37,6 +37,10 @@ CACHE_TTL_HOURS = 6
 # Rate-limit guard: refuse a manual refresh if the last one was more recent
 # than this, so the Refresh button can't hammer the API.
 MIN_REFRESH_MINUTES = 30
+# Server-side TTL for lazy on-demand lookups (one device/patch/vuln drill-down),
+# so reopening the same item moments later is instant instead of re-hitting the
+# vendor API or on-prem console.
+LAZY_TTL_SECONDS = 30 * 60
 
 app = Flask(__name__)
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -255,13 +259,19 @@ def api_me_device_fleet():
 @app.route("/api/me-patch-devices")
 def api_me_patch_devices():
     """Live, on-demand: ONE patch's affected devices (which are missing it, and the
-    cycle that deploys each). At most a few paginated GETs — never a fleet loop."""
+    cycle that deploys each). At most a few paginated GETs — never a fleet loop.
+    Result is TTL-cached server-side so reopening it moments later is instant."""
     pid = (request.args.get("patchid") or "").strip()
     if not pid:
         return jsonify({"error": "patchid required"}), 400
+    cached = cache.ttl_load("me_patch_devices:" + pid, LAZY_TTL_SECONDS)
+    if cached is not None:
+        return jsonify(cached)
     try:
         import manage_engine
-        return jsonify(manage_engine.fetch_patch_devices(pid))
+        res = manage_engine.fetch_patch_devices(pid)
+        cache.ttl_save("me_patch_devices:" + pid, res)
+        return jsonify(res)
     except Exception as e:
         return jsonify({"error": str(e)}), 502
 
@@ -271,14 +281,20 @@ def api_me_device_report():
     """Live, on-demand: ONE ManageEngine device's patch report — its missing patches
     and, from deployment history, which patch cycles actually deploy to it. At most
     two read-only GETs per lookup (never a fleet sweep — that trips ME's rate limit).
-    The browser session-caches results so repeat opens don't re-call."""
+    TTL-cached server-side so repeat opens are instant (the browser also caches)."""
     host = (request.args.get("host") or "").strip()
     rid = (request.args.get("resource_id") or "").strip() or None
     if not host and not rid:
         return jsonify({"error": "host or resource_id required"}), 400
+    ck = "me_device_report:" + (rid or host.lower())
+    cached = cache.ttl_load(ck, LAZY_TTL_SECONDS)
+    if cached is not None:
+        return jsonify(cached)
     try:
         import manage_engine
-        return jsonify(manage_engine.fetch_device_report(host_name=host or None, resource_id=rid))
+        res = manage_engine.fetch_device_report(host_name=host or None, resource_id=rid)
+        cache.ttl_save(ck, res)
+        return jsonify(res)
     except Exception as e:
         return jsonify({"error": str(e)}), 502
 
@@ -361,6 +377,61 @@ def api_asset_vulns():
         return jsonify({"error": str(e)}), 502
 
 
+@app.route("/api/aged-vulns")
+def api_aged_vulns():
+    """Aged-vulnerability cleanup data from the cached EU console sweep — served
+    INSTANTLY from cache, never triggers the (slow, VPN-gated) sweep. Empty until
+    the analyst runs the manual 'Sweep EU console' refresh at least once."""
+    fetched_at, data = cache.load("rapid7_aged_eu")
+    data = data or {}
+    return jsonify({"fetched_at": fetched_at, "vulns": data.get("vulns", []),
+                    "scanned_assets": data.get("scanned_assets"),
+                    "aged_vuln_count": data.get("aged_vuln_count"), "instance": "eu"})
+
+
+@app.route("/api/patch-tuesday")
+def api_patch_tuesday():
+    """Patch Tuesday tracking data from the cached EU console sweep — served
+    INSTANTLY from cache, never triggers the (slow, VPN-gated) sweep. Empty until
+    the analyst runs the manual 'Sweep EU console (Patch Tuesday)' refresh at least once."""
+    fetched_at, data = cache.load("rapid7_pt_eu")
+    data = data or {}
+    return jsonify({"fetched_at": fetched_at, "vulns": data.get("vulns", []),
+                    "scanned_assets": data.get("scanned_assets"),
+                    "window_start": data.get("window_start"),
+                    "pt_dates": data.get("pt_dates", []), "instance": "eu"})
+
+
+@app.route("/api/aged-vuln-paths")
+def api_aged_vuln_paths():
+    """On-demand install-path lookup for ONE aged vuln — a live, VPN-gated console
+    call (parses each finding's 'proof'), TTL-cached per vid so repeat opens are
+    instant. Devices come from the cached sweep, so this only fires when the
+    analyst asks for a specific vuln — never fleet-wide. 'Where possible':
+    config/OS/protocol vulns expose no path and come back empty."""
+    vid = (request.args.get("vid") or "").strip()
+    if not vid:
+        return jsonify({"error": "vid required"}), 400
+    cached = cache.ttl_load("aged_paths:" + vid, LAZY_TTL_SECONDS)
+    if cached is not None:
+        return jsonify(cached)
+    _, data = cache.load("rapid7_aged_eu")
+    vuln = next((v for v in (data or {}).get("vulns", []) if v.get("vid") == vid), None)
+    if not vuln:
+        return jsonify({"error": "unknown vid — run an EU console sweep first"}), 404
+    hosts = [d.get("host") for d in vuln.get("devices", []) if d.get("host")]
+    try:
+        import rapid7_console
+        if not rapid7_console.available("eu"):
+            return jsonify({"paths": {}, "note": "EU console creds not set / not reachable — connect to the EU VPN."})
+        res = rapid7_console.fetch_finding_paths(vid, hosts, instance="eu")
+        if "checked" in res:                 # only cache a real console response, never a timeout/error
+            cache.ttl_save("aged_paths:" + vid, res)
+        return jsonify(res)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
 def _too_soon(cache_key):
     """Returns minutes-to-wait if a refresh for this source was too recent, else None."""
     fetched_at, _ = cache.load(cache_key)
@@ -403,6 +474,36 @@ def _refresh_ninja():
     cache.save("ninja_patches", patches)
     new_at = cache.save("ninja_devices", devices)
     return {"source": "ninja", "count": len(patches), "devices": len(devices), "fetched_at": new_at}
+
+
+def _refresh_aged_vulns():
+    """The EU on-prem console aged-findings SWEEP (~72s for a large estate). MANUAL /
+    opt-in ONLY — VPN-gated, never in the auto refresh loop, never on page load. The
+    dashboard triggers it via an explicit 'Sweep EU console' button. Read-only."""
+    import rapid7_console
+    if not rapid7_console.available("eu"):
+        raise RuntimeError("EU console credentials not set up (keyring service 'rapid7_console_eu').")
+    res = rapid7_console.fetch_aged_findings(instance="eu", min_age_days=90, meta_cap=6000)
+    if not res.get("vulns"):
+        raise RuntimeError("Console sweep returned nothing — off-VPN, or no aged findings. Kept previous cache.")
+    new_at = cache.save("rapid7_aged_eu", res)
+    return {"source": "aged", "vulns": len(res["vulns"]), "scanned": res.get("scanned_assets"),
+            "elapsed_s": res.get("elapsed_s"), "fetched_at": new_at}
+
+
+def _refresh_pt_findings():
+    """The EU on-prem console Patch Tuesday-window SWEEP (~72s for a large estate). MANUAL /
+    opt-in ONLY — VPN-gated, never in the auto refresh loop, never on page load. The
+    dashboard triggers it via an explicit 'Sweep EU console' button. Read-only."""
+    import rapid7_console
+    if not rapid7_console.available("eu"):
+        raise RuntimeError("EU console credentials not set up (keyring service 'rapid7_console_eu').")
+    res = rapid7_console.fetch_recent_findings(instance="eu", months=6, meta_cap=6000)
+    if not res.get("vulns"):
+        raise RuntimeError("Console sweep returned nothing — off-VPN, or no recent findings. Kept previous cache.")
+    new_at = cache.save("rapid7_pt_eu", res)
+    return {"source": "pt", "vulns": len(res["vulns"]), "scanned": res.get("scanned_assets"),
+            "elapsed_s": res.get("elapsed_s"), "fetched_at": new_at}
 
 
 def _refresh_manageengine():
@@ -515,11 +616,15 @@ def api_refresh():
     jobs = {"rapid7": ("rapid7_assets", _refresh_rapid7),
             "ninja": ("ninja_patches", _refresh_ninja),
             "manageengine": ("manageengine_updates", _refresh_manageengine),
-            "freshservice": ("freshservice_assets", _refresh_freshservice)}
+            "freshservice": ("freshservice_assets", _refresh_freshservice),
+            # 'aged' and 'pt' = the ~72s VPN-gated EU console sweeps. Reachable ONLY by
+            # their own explicit buttons — deliberately NOT part of "Refresh all".
+            "aged": ("rapid7_aged_eu", _refresh_aged_vulns),
+            "pt": ("rapid7_pt_eu", _refresh_pt_findings)}
     if source not in jobs and source != "all":
         return jsonify({"refreshed": False, "message": f"Unknown source '{source}'."}), 400
 
-    targets = list(jobs) if source == "all" else [source]
+    targets = [k for k in jobs if k not in ("aged", "pt")] if source == "all" else [source]
     results, errors, skipped = [], [], []
     for name in targets:
         cache_key, fn = jobs[name]
@@ -527,10 +632,15 @@ def api_refresh():
         if wait is not None:
             skipped.append(f"{name} (try again in ~{wait} min)")
             continue
-        try:
-            results.append(fn())
-        except Exception as e:
-            errors.append(f"{name}: {e}")
+        # Guard against two clicks launching the same vendor pull twice at once.
+        with cache.refresh_lock(name) as acquired:
+            if not acquired:
+                skipped.append(f"{name} (already refreshing)")
+                continue
+            try:
+                results.append(fn())
+            except Exception as e:
+                errors.append(f"{name}: {e}")
 
     if not results and (skipped or errors):
         # nothing actually refreshed

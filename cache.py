@@ -14,6 +14,7 @@ KEY is never stored here - it stays in the OS keychain.
 import json
 import os
 import datetime
+from contextlib import contextmanager
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
 
@@ -54,3 +55,38 @@ def age_seconds(fetched_at_iso):
     fetched = datetime.datetime.fromisoformat(fetched_at_iso)
     now = datetime.datetime.now(datetime.timezone.utc)
     return (now - fetched).total_seconds()
+
+
+def list_names(prefix=""):
+    """All cache names (filenames minus .json), optionally prefix-filtered. Used by
+    the backup export to find every per-source first-seen file without hardcoding
+    the list of sources."""
+    try:
+        return sorted(fn[:-5] for fn in os.listdir(CACHE_DIR)
+                      if fn.endswith(".json") and fn[:-5].startswith(prefix))
+    except FileNotFoundError:
+        return []
+
+
+def ttl_load(key, max_age_s):
+    """Short-lived cache read for a lazy on-demand lookup (e.g. one device's report),
+    so reopening the same item moments later is instant instead of re-hitting the
+    vendor API. None if there's nothing cached or it's older than max_age_s."""
+    fetched_at, data = load("ttl__" + key)
+    if data is None:
+        return None
+    age = age_seconds(fetched_at)
+    return data if (age is not None and age <= max_age_s) else None
+
+
+def ttl_save(key, payload):
+    save("ttl__" + key, payload)
+
+
+@contextmanager
+def refresh_lock(source):
+    """Guards against launching two overlapping refreshes of the same source. On
+    this single-user local tool there's no real contention, so it always grants
+    the lock — kept as a no-op so the /api/refresh code path doesn't need a
+    special case for it."""
+    yield True

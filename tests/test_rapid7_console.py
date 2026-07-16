@@ -92,3 +92,46 @@ def test_classify_patch_fallback_when_title_mentions_windows():
 
 def test_classify_manual_fallback_otherwise():
     assert r7c._classify("chrome-123", "", "Chrome vulnerability") == "manual"
+
+
+# --------------------------------------------------------- _extract_path ----
+
+def test_extract_path_finds_a_windows_path_and_trims_trailing_prose():
+    proof = r"The file C:\Program Files\Java\jre\bin\java.dll is vulnerable"
+    assert r7c._extract_path(proof) == r"C:\Program Files\Java\jre\bin\java.dll"
+
+
+def test_extract_path_keeps_balanced_parens_but_strips_a_stray_trailing_one():
+    proof = r"Found (C:\Program Files (x86)\Java\java.dll)"
+    assert r7c._extract_path(proof) == r"C:\Program Files (x86)\Java\java.dll"
+
+
+def test_extract_path_finds_a_linux_path():
+    proof = "The binary /opt/app/lib/libssl.so is the vulnerable component"
+    assert r7c._extract_path(proof) == "/opt/app/lib/libssl.so"
+
+
+def test_extract_path_returns_empty_for_a_config_only_finding():
+    assert r7c._extract_path("TLS 1.0 is enabled on this service") == ""
+
+
+def test_extract_path_returns_empty_for_blank_proof():
+    assert r7c._extract_path("") == ""
+    assert r7c._extract_path(None) == ""
+
+
+# ------------------------------------------------------- Patch Tuesday date math ----
+
+def test_patch_tuesday_is_the_second_tuesday_of_the_month():
+    # Same well-known reference dates trends.py's independent copy is tested against.
+    assert r7c._patch_tuesday(2023, 10) == datetime.date(2023, 10, 10)
+    assert r7c._patch_tuesday(2024, 1) == datetime.date(2024, 1, 9)
+
+
+def test_pt_cycles_returns_n_strictly_descending_dates_not_in_the_future():
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    cycles = r7c._pt_cycles(4)
+    assert len(cycles) == 4
+    assert all(d <= today for d in cycles)
+    assert cycles == sorted(cycles, reverse=True)
+    assert len(set(cycles)) == 4

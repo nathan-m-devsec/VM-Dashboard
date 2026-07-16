@@ -29,6 +29,7 @@ import datetime
 
 import cache
 import trends
+from rapid7_console import _pt_cycles
 
 random.seed(42)
 NOW = time.time()
@@ -243,6 +244,82 @@ for host, os_name in [("EC2-LEGACY-01", "Windows Server 2016 Datacenter"),
     r7_asset(host, os_name, "Americas", has_agent=False, crit=random.randint(3, 8), sev=12,
              total=28, risk=random.randint(6000, 12000), exploits=1, crit_label="Very High")
 
+# ----------------------------------------- Aged vulns & Patch Tuesday (EU console) --
+# Both features read a cached "sweep" of the on-prem console; seed one so the two
+# newer tabs have something to show without needing real console credentials.
+_SWEEP_HOSTS = [d["name"] for d in NINJA_DEVICES] + [d["name"] for d in ME_DEVICES]
+PT_DATES = _pt_cycles(6)   # last 6 Patch Tuesdays, newest first
+
+
+def _sweep_devices(n, age_lo, age_hi):
+    hosts = random.sample(_SWEEP_HOSTS, min(n, len(_SWEEP_HOSTS)))
+    return sorted(({"host": h, "age_days": (age := random.randint(age_lo, age_hi)),
+                    "since": iso_days_ago(age)} for h in hosts), key=lambda d: -d["age_days"])
+
+
+# Long-open findings for the cleanup worklist — a spread of products/severities/ages
+# so every "older than" bucket on the tab has something in it.
+_AGED_CATALOG = [
+    ("ssl-rc4-cipher", ["CVE-2013-2566"], "TLS/SSL", "RC4 Cipher Suites Supported", "Moderate", 4.0, 22, 730, 1100),
+    ("openssl-sweet32", ["CVE-2016-2183"], "OpenSSL", "OpenSSL: Sweet32 Birthday Attack (64-bit block ciphers)", "Moderate", 5.9, 15, 420, 900),
+    ("smb-eternalblue", ["CVE-2017-0144"], "Microsoft Windows", "MS17-010: Windows SMBv1 Remote Code Execution (EternalBlue)", "Critical", 8.1, 6, 400, 780),
+    ("openssh-user-enum", ["CVE-2018-15473"], "OpenSSH", "OpenSSH User Enumeration Vulnerability", "Low", 5.3, 9, 200, 600),
+    ("apache-httpd-privesc", ["CVE-2019-0211"], "Apache", "Apache HTTP Server Local Privilege Escalation", "Severe", 7.8, 3, 500, 950),
+    ("java-deserialization", ["CVE-2020-2883"], "Oracle Java", "Oracle Java SE Unspecified Vulnerability (Deserialization)", "Critical", 9.8, 11, 300, 850),
+    ("acrobat-heap-overflow", ["CVE-2021-28550"], "Adobe Acrobat", "Adobe Acrobat Reader DC Heap-Based Buffer Overflow", "Severe", 7.8, 27, 190, 500),
+    ("7zip-oob-write", ["CVE-2022-29072"], "7-Zip", "7-Zip Out-of-Bounds Write / Command Execution", "Severe", 7.0, 14, 250, 620),
+    ("chrome-old-uxss", ["CVE-2016-5198"], "Google Chrome", "Google Chrome Universal Cross-Site Scripting", "Severe", 6.1, 8, 640, 1000),
+    ("tls-poodle", ["CVE-2014-3566"], "TLS/SSL", "SSLv3 POODLE Padding Oracle Vulnerability", "Moderate", 4.3, 33, 900, 1400),
+    ("smb-signing-disabled", [], "Microsoft Windows", "SMB Signing Not Required", "Moderate", 5.3, 41, 95, 220),
+    ("print-nightmare", ["CVE-2021-34527"], "Microsoft Windows", "Windows Print Spooler Remote Code Execution (PrintNightmare)", "Critical", 8.8, 5, 280, 700),
+]
+AGED_VULNS = []
+for vid, cve, product, title, sev, cvss, n_dev, age_lo, age_hi in _AGED_CATALOG:
+    devices = _sweep_devices(n_dev, age_lo, age_hi)
+    AGED_VULNS.append({"vid": vid, "cve": cve, "product": product, "title": title,
+                       "severity": sev, "cvss": cvss, "oldest_age_days": devices[0]["age_days"],
+                       "device_count": len(devices), "devices": devices})
+AGED_RESULT = {"vulns": AGED_VULNS, "scanned_assets": len(_SWEEP_HOSTS), "aged_vuln_count": len(AGED_VULNS),
+               "elapsed_s": 68.4, "instance": "eu",
+               "note": "Aged findings (≥90d) from the EU on-prem console."}
+
+# Patch Tuesday tracking — this cycle's release wave, plus a couple of "other new"
+# arrivals (one genuinely new CVE, one older CVE only just detected on a device).
+PT_LATEST, PT_OLDCYCLE = PT_DATES[0].isoformat(), PT_DATES[3].isoformat()
+_PT_WAVE = [
+    ("msft-kb5044284-01", ["CVE-2024-38077"], "Microsoft Windows", "Windows Remote Desktop Licensing Service Remote Code Execution", "Critical", 9.8, 52),
+    ("msft-kb5044284-02", ["CVE-2024-38063"], "Microsoft Windows", "Windows TCP/IP Remote Code Execution", "Critical", 9.8, 60),
+    ("msft-kb5044284-03", ["CVE-2024-43491"], "Microsoft Windows", "Windows Update Servicing Stack Vulnerability", "Severe", 7.8, 34),
+    ("msft-kb5044284-04", ["CVE-2024-38119"], "Microsoft Windows", "Windows Network Address Translation Remote Code Execution", "Severe", 7.1, 18),
+]
+PT_VULNS = []
+for vid, cve, product, title, sev, cvss, n_dev in _PT_WAVE:
+    devices = _sweep_devices(n_dev, 1, 4)
+    for d in devices:
+        d["since"] = PT_LATEST + "T09:14:00+00:00"
+        d["age_days"] = 2
+    PT_VULNS.append({"vid": vid, "cve": cve, "product": product, "title": title, "severity": sev, "cvss": cvss,
+                     "published": PT_LATEST, "first_seen": PT_LATEST, "device_count": len(devices), "devices": devices})
+_new_first_seen = (PT_DATES[0] + datetime.timedelta(days=3)).isoformat()
+_older_first_seen = (PT_DATES[0] + datetime.timedelta(days=2)).isoformat()
+for vid, cve, product, title, sev, cvss, n_dev, published, first_seen in [
+    ("chrome-new-uxss", ["CVE-2024-6778"], "Google Chrome", "Google Chrome Inappropriate Implementation in V8",
+     "Severe", 8.1, 9, _new_first_seen, _new_first_seen),
+    ("java-old-detected", ["CVE-2019-2745"], "Oracle Java", "Oracle Java SE Unspecified Vulnerability",
+     "Moderate", 5.3, 6, (PT_DATES[3] + datetime.timedelta(days=5)).isoformat(), _older_first_seen),
+]:
+    devices = _sweep_devices(n_dev, 1, 3)
+    for d in devices:
+        d["since"] = first_seen + "T09:14:00+00:00"
+        d["age_days"] = 2
+    PT_VULNS.append({"vid": vid, "cve": cve, "product": product, "title": title, "severity": sev, "cvss": cvss,
+                     "published": published, "first_seen": first_seen, "device_count": len(devices), "devices": devices})
+PT_RESULT = {"vulns": PT_VULNS, "scanned_assets": len(_SWEEP_HOSTS), "recent_vuln_count": len(PT_VULNS),
+             "window_start": PT_DATES[-1].isoformat(), "pt_dates": [d.isoformat() for d in PT_DATES],
+             "elapsed_s": 71.2, "instance": "eu",
+             "note": f"Recent findings since {PT_DATES[-1].isoformat()} (last 6 Patch Tuesday cycles) "
+                     "from the EU on-prem console."}
+
 # ------------------------------------------------------------ Freshservice --
 FS = [{"hostname": d["name"], "asset_state": "In Use", "end_of_life": None} for d in NINJA_DEVICES]
 FS.append({"hostname": "WS-MKT-99", "asset_state": "Retired", "end_of_life": iso_days_ago(120)[:10]})
@@ -294,10 +371,13 @@ if __name__ == "__main__":
     cache.save("first_seen_manageengine", first_seen_map(ME_RECORDS, "manageengine"))
     cache.save("rapid7_assets", [a for a in R7 if a["instance"] == "eu"])
     cache.save("rapid7_assets_us", [a for a in R7 if a["instance"] == "us"])
+    cache.save("rapid7_aged_eu", AGED_RESULT)
+    cache.save("rapid7_pt_eu", PT_RESULT)
     cache.save("freshservice_assets", FS)
     cache.save("history", HIST)
     cache.save("annotations", ANNOTATIONS)
     print(f"Seeded demo estate: {len(NINJA_DEVICES)} endpoints ({len(NINJA_PATCHES)} patch records), "
           f"{len(ME_DEVICES)} servers ({len(ME_RECORDS)} records, {len(ME_ROLLUP)} rollup, {len(ME_CYCLES)} cycles), "
-          f"{len(R7)} Rapid7 assets, {len(FS)} Freshservice assets, {len(HIST)} days of history.")
+          f"{len(R7)} Rapid7 assets, {len(AGED_VULNS)} aged vulns, {len(PT_VULNS)} Patch Tuesday vulns, "
+          f"{len(FS)} Freshservice assets, {len(HIST)} days of history.")
     print("Run:  python app.py   ->  http://127.0.0.1:8000")
