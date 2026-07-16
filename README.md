@@ -12,11 +12,27 @@ data replaced by a generated demo estate ("Acme Group").
 
 ## Screenshots
 
+**Overview & reporting** — the cross-source "what needs attention today", and period-over-period trend reports with an auto-generated executive summary.
+
 | Overview | Reports |
 |---|---|
-| ![Overview — what needs attention today](docs/screenshots/overview.png) | ![Reports — trends and executive summary](docs/screenshots/reports.png) |
+| ![Overview — cross-source what-needs-attention-today](docs/screenshots/overview.png) | ![Reports — trends and auto-generated executive summary](docs/screenshots/reports.png) |
 
-![Exposure — per-asset Rapid7 risk, region and criticality](docs/screenshots/exposure.png)
+**Exposure & coverage** — per-asset Rapid7 risk, and the two-lane coverage cross-check (endpoints → NinjaOne, servers → ManageEngine) that surfaces anything Rapid7 can see but no tool is patching.
+
+| Exposure | Agent coverage |
+|---|---|
+| ![Exposure — per-asset Rapid7 risk, region and criticality](docs/screenshots/exposure.png) | ![Agent coverage — two-lane gap detection across NinjaOne and ManageEngine](docs/screenshots/coverage.png) |
+
+**Cleanup & release tracking** — long-open findings grouped for a decision, and findings tracked against each month's Patch Tuesday wave.
+
+| Aged vulnerabilities | Patch Tuesday |
+|---|---|
+| ![Aged vulnerabilities — long-open findings grouped by product with a top-5 oldest chart](docs/screenshots/aged.png) | ![Patch Tuesday — findings sliced by monthly release cycle](docs/screenshots/patch-tuesday.png) |
+
+**Deployment-cycle awareness** — ManageEngine's auto-deploy schedules as a first-class view, so you can check whether a vulnerable app is already queued to patch before raising a ticket.
+
+![Patch cycles — ManageEngine auto-deploy schedules by platform and day](docs/screenshots/cycles.png)
 
 ## Quick start (demo mode — no credentials needed)
 
