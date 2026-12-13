@@ -1,0 +1,29 @@
+name,aliases,touches,tier,owner_team,category
+Okta,"okta,okta inc",Workforce SSO and directory,1,Security,saas
+Auth0,"auth0,okta customer identity",Customer identity and product login,1,Platform Ops,saas
+AWS,"amazon web services,aws",Production hosting,1,Cloud Ops,infrastructure
+Google Workspace,"gsuite,g suite,google workspace",Corporate mail and documents,1,Workplace IT,saas
+Office 365,"microsoft 365,m365,o365,office 365","Identity, mail and documents",1,Workplace IT,saas
+GitHub,"github,github actions","Source, CI and release",1,Engineering,saas
+Jenkins,jenkins,Build orchestration,1,Engineering,tooling
+Checkmarx,"checkmarx one,checkmarx ast,kics",CI security scanning,1,Security,saas
+Salesforce,salesforce,Customer records,1,Revenue Ops,saas
+Datadog,datadog,Logs and observability,2,Security,saas
+CrowdStrike,"crowdstrike,falcon",Endpoint detection and response,2,Security,saas
+Rapid7,"rapid7,insightvm,insightidr",Vulnerability management,2,Security,saas
+NinjaRMM,"ninja rmm,ninjaone,ninjarmm",Endpoint management and patching,2,Workplace IT,saas
+ManageEngine,"manage engine,manageengine,zoho manageengine",Server patch management,2,Cloud Ops,tooling
+Freshservice,"freshservice,freshworks",IT service management and ticketing,2,Workplace IT,saas
+Atlassian,"atlassian,jira,confluence",Engineering tracking and documentation,2,Engineering,saas
+Zendesk,zendesk,Customer support content,2,Support,saas
+HubSpot,hubspot,Marketing and prospect data,2,Revenue Ops,saas
+1Password,"1password,agilebits",Credential storage,2,Security,saas
+KnowBe4,"knowbe4,know be 4",Security awareness training,2,Security,saas
+Veeam,veeam,Backup platform,2,Infrastructure,saas
+VMware,"vmware,broadcom,vsphere,esxi",Virtualisation platform,2,Infrastructure,infrastructure
+SEQ,"seq,structured logs,datalust",Structured log storage,2,Engineering,tooling
+Demo Services,demo services,Example outsourced IT support,2,Procurement,partner_access
+Monday,"monday,monday.com",Work management,3,Business Systems,saas
+Cascade,cascade,Strategy planning,3,Business Systems,saas
+Lucidchart,"lucid chart,lucidchart,lucid",Diagramming,3,Business Systems,saas
+Eclipse STS,"eclipse sts,spring tool suite,eclipse",Development IDE,3,Engineering,tooling

@@ -1,0 +1,1093 @@
+{% extends "vm/_base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Coverage{% endblock %}
+
+{% block content %}
+{# Lifted into the toolbar's "About this page" button by pageInfo(). #}
+<div class="pageinfo" hidden>
+  <b>Who is looking after each machine.</b> Rapid7 can see a host; that does not mean anything is
+  patching it. This page joins the Rapid7 asset list against NinjaOne (Workplace IT endpoints),
+  ManageEngine (Cloud Ops servers) and Freshservice for lifecycle state — so a box Rapid7 can see but
+  nobody is patching shows up as what it is, rather than as a row in separate tables that nobody
+  cross-reads. Machines ManageEngine manages that Rapid7 has no record of are added as rows of
+  their own: nothing is scanning them for vulnerabilities.
+  <br><br><b>CrowdStrike</b> (EU tenant, read-only) adds whether a Falcon sensor is on the machine.
+  <b>It sees Workplace IT's CID only.</b> Cloud Ops machines report to Cloud Ops' own CID, which this
+  dashboard has no access to, so a Cloud Ops server reading "No sensor" may well have one: it means
+  no sensor <i>that Workplace IT's CrowdStrike can see</i>.
+  Every machine with a full operating system (Windows, Mac or Linux) should carry one, and is
+  flagged without it. A network device or appliance is not expected to; a machine with no OS on
+  record is noted but not counted. "Sensor quiet" means it has not checked in for 7 days or more; "Old sensor" means more
+  than two releases behind the newest sensor on that platform <i>in this estate</i>, not a vendor
+  support date. Machines with a sensor that Rapid7 has no record of get rows of their own.
+  <br><br>CrowdStrike also <b>finds machines without a sensor</b> (Discover). Only the ones with real
+  evidence of being Acme's and live are listed: seen on the network by one of our servers or domain
+  controllers. Phones, printers and TVs (which cannot run a sensor), devices seen only from laptops
+  (mostly home Wi-Fi), and Active Directory objects with no other sign of life (not live) are
+  counted in the figure's hover, not listed.
+  <br><br><b>Filters combine</b>: type, owner and problem narrow the table, the figures and the
+  export together, so "Billing servers with no sensor" is three picks. The export is what the table
+  shows, in words a team outside security can read, with an About sheet that says what each
+  column means and how old each source's data is.
+</div>
+
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Coverage</h1></div>
+    <p class="nx-sub">Rapid7 joined with NinjaOne (Workplace IT), ManageEngine (servers), CrowdStrike (sensors) and Freshservice (lifecycle) · <b>UK &amp; Ireland</b></p>
+  </div>
+  {# The three source refreshes in one menu: three equal buttons would take
+     the top of the page for something done rarely. Rapid7 and
+     NinjaOne refresh from the Collection page. #}
+  <div class="nx-actions">
+    <details class="cov-menu">
+      <summary class="nx-btn">Refresh a source <span aria-hidden="true">▾</span></summary>
+      <div class="cov-menulist">
+        <button type="button" class="nx-btn" id="refresh-me"
+                title="Re-pull server agents and patch state from ManageEngine. Read-only; SaaS, so no VPN needed; once every 30 minutes at most.">Refresh ManageEngine</button>
+        <button type="button" class="nx-btn" id="refresh-cs"
+                title="Re-pull which machines have a Falcon sensor from CrowdStrike. Read-only; SaaS, so no VPN needed; once every 30 minutes at most.">Refresh CrowdStrike</button>
+        <button type="button" class="nx-btn" id="refresh-fs"
+                title="Re-pull asset lifecycle state from Freshservice. Read-only; SaaS, so no VPN needed; once every 30 minutes at most.">Refresh Freshservice</button>
+        <span class="cov-refnote">Rapid7 and NinjaOne refresh from the Collection page.</span>
+      </div>
+    </details>
+  </div>
+</header>
+
+{# The figures in three bands, by the job each tool does. They count what the
+   type and owner filters (and the search) leave, so they answer for the team
+   being looked at. A figure is a button that sets the Problem filter. #}
+<div class="cov-groups">
+  <section class="cov-group" aria-labelledby="cg-scan">
+    <h2 class="cov-gh" id="cg-scan">Scanning<span>Rapid7 · Freshservice</span></h2>
+    <div class="cov-figs">
+      <div class="cov-fig"><span class="kfig pending" id="k-total">—</span><span class="klab">Rapid7 assets</span><span class="knote" id="k-total-note">UK &amp; Ireland</span></div>
+      <button type="button" class="cov-fig" data-lens="agentless" aria-pressed="false"><span class="kfig pending" id="k-agent">—</span><span class="klab">Insight agent installed</span><span class="knote" id="k-agent-note">the rest are scan-only</span></button>
+      <button type="button" class="cov-fig" data-lens="stale" aria-pressed="false"><span class="kfig pending" id="k-stale">—</span><span class="klab">Stale scan</span><span class="knote" id="k-stale-note">—</span></button>
+      <button type="button" class="cov-fig" data-lens="retired" aria-pressed="false"><span class="kfig pending" id="k-retired">—</span><span class="klab">Retired but still scanned</span><span class="knote">Freshservice says retired</span></button>
+    </div>
+  </section>
+  <section class="cov-group" aria-labelledby="cg-patch">
+    <h2 class="cov-gh" id="cg-patch">Patching<span>NinjaOne · ManageEngine</span></h2>
+    <div class="cov-figs">
+      <button type="button" class="cov-fig" data-lens="gap" aria-pressed="false"><span class="kfig pending" id="k-gap">—</span><span class="klab">Not managed by Workplace IT</span><span class="knote">Rapid7 sees it, NinjaOne does not</span></button>
+      <button type="button" class="cov-fig" data-lens="noagent" aria-pressed="false"><span class="kfig pending" id="k-noagent">—</span><span class="klab">Servers without ManageEngine</span><span class="knote">Windows servers Rapid7 sees, no patch agent</span></button>
+      <button type="button" class="cov-fig" data-lens="medown" aria-pressed="false"><span class="kfig pending" id="k-medown">—</span><span class="klab">ManageEngine agent down or stale</span><span class="knote">installed, but not reporting or scanning</span></button>
+      <button type="button" class="cov-fig" data-lens="meonly" aria-pressed="false"><span class="kfig pending" id="k-unseen">—</span><span class="klab">Only in ManageEngine</span><span class="knote" id="k-unseen-note">ManageEngine scans it, Rapid7 has no record</span></button>
+    </div>
+  </section>
+  <section class="cov-group" aria-labelledby="cg-protect">
+    <h2 class="cov-gh" id="cg-protect">Protection<span>CrowdStrike</span></h2>
+    <div class="cov-figs">
+      <button type="button" class="cov-fig" data-lens="nosensor" aria-pressed="false"><span class="kfig pending" id="k-nocs">—</span><span class="klab">No sensor</span><span class="knote" id="k-nocs-note">Windows, Mac or Linux machine, no sensor in Workplace IT's CrowdStrike</span></button>
+      <button type="button" class="cov-fig" data-lens="csold" aria-pressed="false"><span class="kfig pending" id="k-csold">—</span><span class="klab">Sensor quiet or old</span><span class="knote" id="k-csold-note">quiet 7d+, reduced mode, or 3+ releases behind</span></button>
+      <button type="button" class="cov-fig" data-lens="csonly" aria-pressed="false"><span class="kfig pending" id="k-csonly">—</span><span class="klab">Only in CrowdStrike</span><span class="knote" id="k-csonly-note">has a sensor, Rapid7 has no record</span></button>
+      <button type="button" class="cov-fig" data-lens="found" aria-pressed="false"><span class="kfig pending" id="k-csfound">—</span><span class="klab">Found without a sensor</span><span class="knote" id="k-csfound-note">seen by our servers, no sensor</span></button>
+    </div>
+  </section>
+</div>
+
+<section class="tile" id="t-coverage" data-nx-auto>
+  <div class="tile-head">
+    <h2>Coverage by host</h2>
+    <span class="tile-note" id="rowcount">—</span>
+    <span class="spacer" style="flex:1"></span>
+    {# Two exports of the table as filtered (the button says how many machines
+       will go, so what is sent is what was looked at): a short remediation
+       list for the team doing the fixing, and every column for the rest. #}
+    <details class="cov-menu" id="exportmenu">
+      <summary class="btn"><span id="exportlabel">Export</span> <span aria-hidden="true">▾</span></summary>
+      <div class="cov-menulist">
+        <span class="cov-menuhead">Remediation list</span>
+        <span class="cov-refnote">Host, IP, last user, and Rapid7, CrowdStrike, NinjaOne and ManageEngine: for the team doing the fixing.</span>
+        <div class="cov-menurow">
+          <button type="button" class="nx-btn" data-export="rem-xlsx">Excel</button>
+          <button type="button" class="nx-btn" data-export="rem-csv">CSV</button>
+        </div>
+        <span class="cov-menuhead">Full detail</span>
+        <span class="cov-refnote">Every column: type, owner, problems, dates, patch counts and sensor versions, with an About sheet.</span>
+        <div class="cov-menurow">
+          <button type="button" class="nx-btn" data-export="full-xlsx">Excel</button>
+          <button type="button" class="nx-btn" data-export="full-csv">CSV</button>
+        </div>
+      </div>
+    </details>
+    <button type="button" class="nx-iconbtn" data-density aria-pressed="false" aria-label="Compact rows" title="Compact rows">{{ icon("density", 18) }}</button>
+  </div>
+
+  {# Four filters that combine (one 12-way dropdown cannot ask "Billing
+     servers with no sensor"). Every one is in the URL, so a
+     filtered view can be sent as a link. #}
+  <div class="vmbar cov-bar">
+    <div class="searchbox" style="max-width:260px">
+      <input id="q" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Host, IP or user…" aria-label="Search host name, IP or last user">
+      <button class="sclear" id="qclear" hidden aria-label="Clear search">&times;</button>
+    </div>
+    <label class="flabel" for="kind">Type</label>
+    <select class="vmsel" id="kind">
+      <option value="all">All types</option>
+      <option value="server">Servers</option>
+      <option value="endpoint">Endpoints</option>
+      <option value="other">Other devices</option>
+    </select>
+    <label class="flabel" for="owner">Owner</label>
+    <select class="vmsel" id="owner"><option value="">All owners</option></select>
+    {# Worded like the figures above, grouped the same way. #}
+    <label class="flabel" for="lens">Problem</label>
+    <select class="vmsel" id="lens">
+      <option value="all">Any machine</option>
+      <option value="any">Has a problem</option>
+      <option value="none">No problems</option>
+      <optgroup label="Scanning">
+        <option value="agentless">Scan-only: no Insight agent</option>
+        <option value="stale">Stale scan</option>
+        <option value="retired">Retired but still scanned</option>
+      </optgroup>
+      <optgroup label="Patching">
+        <option value="gap">Not managed by Workplace IT</option>
+        <option value="noagent">Servers without ManageEngine</option>
+        <option value="medown">ManageEngine agent down or stale</option>
+      </optgroup>
+      <optgroup label="Protection">
+        <option value="nosensor">No sensor</option>
+        <option value="csold">Sensor quiet or old</option>
+        <option value="found">Found without a sensor</option>
+      </optgroup>
+      <optgroup label="Not in Rapid7">
+        <option value="unseen">Not in Rapid7 (any)</option>
+        <option value="meonly">Only in ManageEngine</option>
+        <option value="csonly">Only in CrowdStrike</option>
+      </optgroup>
+    </select>
+  </div>
+  <div class="cov-chips" id="chips" hidden></div>
+
+  <div class="cov-legend" id="legend"><span class="cov-lgtitle">Key</span></div>
+
+  {# One line a machine, the tools grouped by the job they do and each shown as
+     a mark (a tick or cross per tool). The words each mark stands for are in its hover. Every
+     column can be made wider or narrower by dragging its right edge (so
+     long host and OS names are not cut off); the widths are remembered. #}
+  <div class="vtwrap" style="--vt-height:calc(100vh - 360px);min-height:300px">
+    <table class="vt cov-tbl" id="tbl">
+      {# Widths here, not on the header cells: a fixed-layout table takes its
+         widths from the first row, which is the group row. #}
+      <colgroup>
+        <col><col style="width:124px"><col style="width:176px"><col style="width:100px"><col style="width:150px">
+        <col style="width:76px"><col style="width:88px">
+        <col style="width:88px"><col style="width:112px">
+        <col style="width:104px">
+      </colgroup>
+      <thead>
+        <tr class="cov-grprow">
+          <th colspan="5" class="cov-grp">Device</th>
+          <th colspan="2" class="cov-grp cov-gs">Scanning</th>
+          <th colspan="2" class="cov-grp cov-gs">Patching</th>
+          <th class="cov-grp cov-gs">Protection</th>
+        </tr>
+        <tr class="cov-colrow">
+          <th class="sortable" data-key="host_name" data-dir="asc">Host <span class="sarrow"></span></th>
+          <th>IP or seen by</th>
+          <th>OS</th>
+          <th class="sortable" data-key="owner" data-dir="asc">Owner <span class="sarrow"></span></th>
+          <th class="sortable" data-key="last_user" data-dir="asc" title="Who last logged in: NinjaOne for endpoints it manages, otherwise the CrowdStrike sensor">Last user <span class="sarrow"></span></th>
+          <th class="cov-tool cov-gs sortable" data-key="r7_rank" data-dir="desc" title="Rapid7: Insight agent, scan only, or no record">Rapid7 <span class="sarrow"></span></th>
+          <th class="sortable num" data-key="last_assessed" data-dir="asc">Assessed <span class="sarrow"></span></th>
+          <th class="cov-tool cov-gs sortable" data-key="nj_rank" data-dir="desc" title="NinjaOne: Workplace IT's endpoint patching">NinjaOne <span class="sarrow"></span></th>
+          <th class="cov-tool sortable" data-key="me_rank" data-dir="desc" title="ManageEngine: Cloud Ops' server patching agent">ManageEngine <span class="sarrow"></span></th>
+          <th class="cov-tool cov-gs sortable" data-key="cs_rank" data-dir="desc" title="CrowdStrike: a Falcon sensor on the machine">CrowdStrike <span class="sarrow"></span></th>
+        </tr>
+      </thead>
+      <tbody id="rows"><tr><td colspan="10" class="loading">Loading…</td></tr></tbody>
+    </table>
+  </div>
+  <div id="footer"></div>
+</section>
+{% endblock %}
+
+{% block vmscript %}
+<script nonce="{{ csp_nonce }}">
+/* Agent coverage — the cross-tool join.
+
+   The match is by SHORT host name, lower-cased, against every name each tool
+   knows the machine by. It is not perfect and it is not claimed to be: a host
+   nobody can match shows as "not in <tool>", which is a prompt to look, not a
+   verdict. The alternative — matching on nothing and showing three unrelated
+   inventories — is how a server ends up patched by neither team for a year. */
+
+const STALE_DAYS = {{ stale_scan_days }};
+let assets = [], fetchedAt = null, showAll = false;
+let ninja = new Set(), retired = new Set(), loaded = { nj: false, fs: false, me: false };
+let njAt = null, fsAt = null;
+/* Who last logged in, from NinjaOne (its lastLoggedInUser), by short name. */
+let njUser = new Map();
+/* True while the type, owner or search filter narrows the figures: the asset
+   figure's change arrow is against the whole estate, so it is hidden then. */
+let covNarrowed = false;
+/* ManageEngine machines by short name; the ones Rapid7 has no record of become
+   rows of their own (meOnly), marked so no Rapid7 count includes them. */
+let meBy = new Map(), meOnly = [], meAt = null, meNeverScanned = 0;
+/* CrowdStrike sensors by short name; machines with a sensor that neither Rapid7
+   nor the ManageEngine-only rows know become rows of their own (csOnly). */
+let csBy = new Map(), csHosts = [], csOnly = [], csAt = null, csConnected = true, csNewest = {};
+/* Discover: machines CrowdStrike knows of with NO sensor, by short name. The
+   ones nothing else lists become rows of their own (dsOnly); dsMeta holds what
+   was only counted (phones and TVs, laptop-only sightings, unnamed records). */
+let dsBy = new Map(), dsOnly = [], dsMeta = {};
+loaded.cs = false;
+/* Survives leaving the page and is reflected in the URL - see viewState().
+   "lens" is the Problem filter (its old name, so old links still work). */
+const view = viewState('coverage', { lens: 'all', q: '', kind: 'all', owner: '', sort: 'host_name', dir: 'asc' });
+const filters = view.all;
+const sort = { get key() { return view.get('sort'); }, set key(v) { view.set({ sort: v }); },
+               get dir() { return view.get('dir'); }, set dir(v) { view.set({ dir: v }); } };
+
+/* shortName, nameSet, isEndpoint, isServer and isCoverageGap are shared with the
+   Overview page and defined in vm.js — one definition, so the headline there and
+   the table here cannot drift apart. */
+const scanAge = (a) => daysSince(a.last_assessed, fetchedAt);
+const kindOf = (a) => (isEndpoint(a) ? 'endpoint' : isServer(a) ? 'server' : 'other');
+const KIND_WORD = { server: 'Server', endpoint: 'Endpoint', other: 'Other device' };
+const NO_OWNER = '-';
+
+function njState(a) {
+  if (!loaded.nj) return 'unknown';
+  if (ninja.has(shortName(a.host_name))) return 'managed';
+  if (retired.has(shortName(a.host_name))) return 'retired';
+  return isEndpoint(a) ? 'gap' : 'na';
+}
+/* Only meaningful once both inventories have arrived; until then nothing is a
+   gap, because nothing is known to be managed. */
+const isGap = (a) => loaded.nj && isCoverageGap(a, { ninja, retired });
+
+/* A tool's state as a mark: the shape says it without colour, the colour
+   says it at a glance, the hover says it in words. Kinds:
+     ok    in place and working        part  scanned, but with no agent
+     warn  there, but not working      bad   missing where it should be
+     off   missing, not expected to be (a Linux box with no sensor)
+     na    not this tool's job         wait  not known yet */
+const MARK_SVG = {
+  ok: '<path d="M4.5 10.5l3.5 3.5 7.5-8"/>',
+  part: '<circle cx="10" cy="10" r="4.5"/>',
+  warn: '<path d="M10 4.5v6.5M10 15v.2"/>',
+  bad: '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>',
+  off: '<path d="M6.5 6.5l7 7M13.5 6.5l-7 7"/>',
+  na: '<path d="M6.5 10h7"/>',
+  wait: '<path d="M5.5 10h.2M10 10h.2M14.5 10h.2"/>',
+};
+const MARK_WORD = { ok: 'in place', part: 'scan only, no agent', warn: 'there, not working',
+                    bad: 'missing', off: 'missing, not flagged', na: 'not its job', wait: 'not known yet' };
+const mark = (kind, label, why) => `<span class="cov-m cov-${kind}" role="img" aria-label="${esc(label)}"
+  title="${esc(why ? `${label}: ${why}` : label)}"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">${MARK_SVG[kind]}</svg></span>`;
+/* For sorting a tool column: worst first when descending. */
+const MARK_RANK = { bad: 6, warn: 5, part: 4, off: 3, wait: 2, na: 1, ok: 0 };
+
+const NJ = {
+  managed: ['ok', 'Managed', 'NinjaOne is patching this endpoint'],
+  gap: ['bad', 'Not in Ninja', 'A Windows/Mac endpoint Rapid7 can see but Workplace IT is not managing'],
+  retired: ['na', 'Retired', 'Not in Ninja, but Freshservice marks it retired — a cleanup candidate, not a coverage gap'],
+  na: ['na', 'n/a', 'Outside NinjaOne scope (server, Linux, network gear). Servers are ManageEngine\'s: see that column'],
+  unknown: ['wait', '…', 'NinjaOne inventory still loading'],
+};
+/* The NinjaOne column in the export, in words a reader outside security
+   can take as they are. */
+const NJ_WORD = { managed: 'Managed', gap: 'Not managed (endpoint)', retired: 'Not managed (retired)',
+                  na: 'Not its job', unknown: 'Not known yet' };
+const flag = (map, key) => {
+  const [kind, label, why] = map[key];
+  return mark(kind, label, why);
+};
+
+/* ManageEngine's view of a machine. Windows servers are its job, so a Windows
+   server it does not know is a gap; a Linux box it does not know is only
+   noted, because not every Linux estate is patched through it. */
+const isWinServer = (a) => /windows\s+server/i.test(a.os || '');
+const meOf = (a) => a.me || meBy.get(shortName(a.host_name));
+const meScanAge = (m) => daysSince(m.last_good_scan, meAt);
+function meState(a) {
+  if (!loaded.me) return 'unknown';
+  const m = meOf(a);
+  if (!m) return isWinServer(a) ? 'noagent' : isServer(a) ? 'notin' : 'na';
+  if (m.agent !== 'installed') return 'agent';
+  if (!m.live) return 'down';
+  const d = meScanAge(m);
+  if (d == null || d >= STALE_DAYS) return 'stale';
+  return 'ok';
+}
+const meDown = (a) => ['agent', 'down', 'stale'].includes(meState(a));
+function meView(a) {
+  const st = meState(a);
+  const m = meOf(a);
+  const c = (m && m.counts) || {};
+  const out = (c.missing || 0) + (c.failed || 0);
+  return {
+    unknown: ['wait', '…', 'ManageEngine inventory still loading'],
+    na: ['na', 'n/a', 'Not a server: outside ManageEngine\'s scope'],
+    noagent: ['bad', 'No agent', 'A Windows server Rapid7 can see with no ManageEngine agent: nothing is patching it'],
+    notin: ['off', 'Not in ME', 'A Linux or other server ManageEngine does not manage'],
+    agent: ['warn', `Agent ${m ? m.agent : ''}`, 'The ManageEngine agent is not installed and working on this machine'],
+    down: ['warn', 'Agent down', `ManageEngine has not heard from this machine${m && m.last_contact ? ` since ${fmtDate(m.last_contact)}` : ''}`],
+    stale: ['warn', 'Scan stale', `ManageEngine has not scanned it in ${STALE_DAYS} days or more`],
+    /* Coverage asks "is the agent there and working", like the Rapid7 column;
+what is missing is Patching's job, kept in the hover. */
+    ok: ['ok', 'Agent', `ManageEngine agent installed, live and scanning${out ? ` · ${num(out)} security or third-party patches missing${c.critical ? `, ${num(c.critical)} critical` : ''}` : ' · nothing missing'}`],
+  }[st];
+}
+const meFlag = (a) => { const v = meView(a); return mark(v[0], v[1], v[2]); };
+const ME_WORD = { unknown: 'Not known yet', na: 'Not its job', noagent: 'No agent (Windows server)',
+                  notin: 'Not managed (non-Windows server)', agent: 'Agent not installed', down: 'Agent down',
+                  stale: 'Scan stale', ok: 'Agent OK' };
+
+/* CrowdStrike's view of a machine. Every full operating system is expected to
+   carry a sensor, so one without is a gap; a network device without one is
+   only noted. "Old" is relative to this estate (the newest sensor seen on the
+   platform), not a vendor support date: more than two minor releases behind,
+   or a major behind, mirrors the usual N-1/N-2 update policies. */
+const CS_QUIET_DAYS = 7;
+const csOf = (a) => a.cs || csBy.get(shortName(a.host_name));
+const csAge = (c) => daysSince(c.last_seen, csAt);
+/* Every full operating system should carry a sensor: Windows, Mac and Linux,
+   not only Windows and Mac. Rapid7
+   names Linux many ways ("Enterprise Linux", "Linux AMI", "Fedora Core
+   Linux"), so the distributions are listed too. Appliances such as a Cisco
+   ASA are not full operating systems. */
+const csWants = (a) => /windows|mac\s?os|os\s?x|darwin|linux|ubuntu|debian|centos|red\s?hat|rhel|fedora|suse|rocky|alma/i.test(a.os || '');
+const csVer = (v) => { const [ma, mi] = String(v || '').split('.').map(Number); return Number.isFinite(ma) && Number.isFinite(mi) ? [ma, mi] : null; };
+function csBehind(c) {
+  const v = csVer(c.agent_version), top = csNewest[c.platform_name || ''];
+  if (!v || !top) return 0;
+  if (v[0] < top[0]) return 99;
+  return v[0] === top[0] ? top[1] - v[1] : 0;
+}
+function csState(a) {
+  if (!loaded.cs) return 'unknown';
+  if (!csConnected && !csHosts.length) return 'off';
+  /* Connected but never pulled (a fresh install, or before the first refresh
+     after go-live): nothing is known yet, so nothing is "No sensor", rather
+     than showing the whole estate unprotected. */
+  if (!csAt) return 'nopull';
+  const c = csOf(a);
+  if (!c) return dsOf(a) ? 'found' : csWants(a) ? 'none' : a.os ? 'notin' : 'noos';
+  if (String(c.reduced_functionality_mode || '').toLowerCase() === 'yes') return 'rfm';
+  const d = csAge(c);
+  if (d == null || d >= CS_QUIET_DAYS) return 'quiet';
+  if (csBehind(c) > 2) return 'old';
+  return 'ok';
+}
+const csWeak = (a) => ['rfm', 'quiet', 'old'].includes(csState(a));
+const dsOf = (a) => a.ds || dsBy.get(shortName(a.host_name));
+const DS_HOW = { server: 'on the network, seen by one of our servers' };
+function dsWhy(d) {
+  const seen = d.last_seen_timestamp ? fmtDate(d.last_seen_timestamp) : '';
+  const old = daysSince(d.last_seen_timestamp, csAt);
+  return `CrowdStrike found this machine ${DS_HOW[d.seen_by] || ''} with no sensor${seen ? `, last seen ${seen}` : ''}`
+    + (old != null && old >= 90 ? ' (not seen for 90 days or more)' : '');
+}
+/* Only Workplace IT's CrowdStrike CID is connected: Cloud Ops
+   machines report to Cloud Ops' own CID, so a server's "No sensor" means none
+   that this dashboard can see, not that it has none. */
+const CS_CLOUDOPS = 'Workplace IT\'s CrowdStrike, the only CID this dashboard can see, has no sensor on it. '
+  + 'Cloud Ops machines report to Cloud Ops\' own CID, so this server may have one there';
+function csView(a) {
+  const st = csState(a), c = csOf(a);
+  const seen = c && c.last_seen ? fmtDate(c.last_seen) : '';
+  const ver = c ? `sensor ${c.agent_version || '?'}` : '';
+  const top = c && csNewest[c.platform_name || ''];
+  return {
+    unknown: ['wait', '…', 'CrowdStrike sensor list still loading'],
+    nopull: ['wait', 'Not pulled yet', 'CrowdStrike is connected but has not been pulled yet: press Refresh CrowdStrike'],
+    off: ['wait', 'Not connected', 'This dashboard has no CrowdStrike credentials, so it cannot say whether a sensor is installed'],
+    none: ['bad', 'No sensor', kindOf(a) === 'server' ? CS_CLOUDOPS
+      : 'A full operating system (Windows, Mac or Linux) with no CrowdStrike sensor: nothing is watching it for attacks'],
+    found: ['bad', 'No sensor', dsOf(a) ? `${dsWhy(dsOf(a))}: it can run one` : ''],
+    notin: ['na', 'Not expected', 'A network device or appliance, not a full operating system: no sensor expected'],
+    noos: ['off', 'No sensor', 'Rapid7 records no operating system for it, so whether it should carry a sensor is not known: not counted'],
+    rfm: ['warn', 'Reduced mode', `The sensor is in reduced functionality mode (usually an unsupported kernel or OS build) · ${ver}`],
+    quiet: ['warn', 'Sensor quiet', `The sensor has not checked in for ${CS_QUIET_DAYS} days or more${seen ? ` (last ${seen})` : ''} · ${ver}`],
+    old: ['warn', 'Old sensor', `${ver}: more than two releases behind the newest on this platform in the estate (${top ? top.join('.') : '?'})`],
+    ok: ['ok', 'Sensor', `${ver} · last checked in ${seen}`],
+  }[st];
+}
+const csFlag = (a) => { const v = csView(a); return mark(v[0], v[1], v[2]); };
+const CS_WORD = { unknown: 'Not known yet', nopull: 'Not known (not pulled yet)', off: 'Not known (not connected)',
+                  none: 'No sensor', found: 'No sensor (found on the network)', notin: 'Not expected (network device)',
+                  noos: 'Not known (no OS on record)', rfm: 'Reduced mode', quiet: 'Sensor quiet', old: 'Old sensor', ok: 'Sensor OK' };
+
+const notR7 = (a) => !!(a.me_only || a.cs_only || a.ds_only);
+function r7View(a) {
+  if (a.me_only) return ['bad', 'Not in Rapid7', 'ManageEngine manages this machine but Rapid7 has no record of it: nothing is scanning it for vulnerabilities'];
+  if (a.cs_only) return ['bad', 'Not in Rapid7', 'CrowdStrike has a sensor on this machine but Rapid7 has no record of it: nothing is scanning it for vulnerabilities'];
+  if (a.ds_only) return ['bad', 'Not in Rapid7', `${dsWhy(a.ds)}, and Rapid7 has no record of it: nothing scans or protects it`];
+  if (a.has_agent) return ['ok', 'Agent', 'Rapid7 Insight agent is installed — continuous assessment'];
+  return ['part', 'Scan only', 'No agent: assessed only when a credentialed scan reaches it'];
+}
+const sourceWord = (a) => (a.me_only ? 'Only in ManageEngine' : a.cs_only ? 'Only in CrowdStrike'
+  : a.ds_only ? 'Found by CrowdStrike (no sensor)' : 'Rapid7');
+
+/* Who last logged in. NinjaOne first (it manages the endpoints people sit
+   at), then the CrowdStrike sensor's last login, which also covers servers.
+   Neither says it for a machine neither tool has, and that is said, not
+   left blank. */
+const epochMs = (v) => (v == null || v === '' ? null : typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v));
+/* Display the account name without the directory prefix.
+   before the backslash. */
+const bareUser = (u) => String(u || '').replace(/^.*\\/, '').trim();
+function lastUser(a) {
+  const n = njUser.get(shortName(a.host_name));
+  if (n && bareUser(n.user)) return { user: bareUser(n.user), from: 'NinjaOne', at: epochMs(n.at) };
+  const c = csOf(a);
+  if (c && bareUser(c.last_login_user)) return { user: bareUser(c.last_login_user), from: 'CrowdStrike', at: epochMs(c.last_login_timestamp) };
+  return null;
+}
+function lastUserWhy(a) {
+  const u = lastUser(a);
+  if (u) return `Last logged in, per ${u.from}${u.at ? `, ${fmtDate(new Date(u.at).toISOString())}` : ''}`;
+  const c = csOf(a);
+  if (c && !('last_login_user' in c)) return 'Not known yet: CrowdStrike has not been refreshed since it started recording logins';
+  return 'Neither NinjaOne nor CrowdStrike records a login for this machine';
+}
+
+/* One problem, by the Problem filter's key. The filter, the figures, the
+   Problems column and the export all ask this one function, so none of them
+   can count a machine the others do not. */
+function hasProblem(a, lens) {
+  const d = scanAge(a);
+  switch (lens) {
+    case 'gap': return !notR7(a) && isGap(a);
+    case 'agentless': return !notR7(a) && !a.has_agent;
+    case 'retired': return retired.has(shortName(a.host_name));
+    case 'stale': return !notR7(a) && (d == null || d >= STALE_DAYS);
+    case 'noagent': return !notR7(a) && meState(a) === 'noagent';
+    case 'unseen': return !!notR7(a);
+    case 'meonly': return !!a.me_only;
+    case 'csonly': return !!a.cs_only;
+    case 'medown': return meDown(a);
+    case 'nosensor': return ['none', 'found'].includes(csState(a));
+    case 'found': return !!dsOf(a) && !csOf(a);
+    case 'csold': return csWeak(a);
+    default: return false;
+  }
+}
+/* Worst first: the order the Problems column and the export list them in.
+   "meonly"/"csonly" are kinds of "unseen", and "found" of "nosensor", so
+   only the wider one is listed; its words say which. */
+const PROBLEM_ORDER = ['unseen', 'nosensor', 'noagent', 'gap', 'medown', 'csold', 'stale', 'retired', 'agentless'];
+function problemWords(a, k) {
+  const m = meOf(a), c = csOf(a), d = scanAge(a);
+  switch (k) {
+    case 'unseen': return ['Not in Rapid7', a.me_only ? 'Not in Rapid7 (only ManageEngine knows it): nothing scans it for vulnerabilities'
+      : a.cs_only ? 'Not in Rapid7 (only CrowdStrike knows it): nothing scans it for vulnerabilities'
+        : 'Not in Rapid7 (CrowdStrike found it on the network): nothing scans or protects it'];
+    case 'nosensor': return ['No sensor', dsOf(a) && !c ? `No CrowdStrike sensor (${dsWhy(dsOf(a)).replace(/^CrowdStrike found this machine /, 'found ')})`
+      : kindOf(a) === 'server' ? CS_CLOUDOPS : 'No CrowdStrike sensor on a Windows, Mac or Linux machine'];
+    case 'noagent': return ['No ManageEngine agent', 'Windows server with no ManageEngine agent: nothing is patching it'];
+    case 'gap': return ['Not in NinjaOne', 'Windows or Mac endpoint that Workplace IT (NinjaOne) is not managing'];
+    case 'medown': {
+      const st = meState(a);
+      if (st === 'down') return ['ManageEngine agent down', `ManageEngine agent not reporting${m && m.last_contact ? ` since ${fmtDate(m.last_contact)}` : ''}`];
+      if (st === 'stale') return ['ManageEngine scan stale', `No ManageEngine scan in ${STALE_DAYS} days or more${m && m.last_good_scan ? ` (last ${fmtDate(m.last_good_scan)})` : ''}`];
+      return ['ManageEngine agent not installed', `ManageEngine agent ${m ? m.agent : 'missing'}`];
+    }
+    case 'csold': {
+      const st = csState(a);
+      if (st === 'rfm') return ['Sensor in reduced mode', `CrowdStrike sensor in reduced functionality mode (sensor ${c ? c.agent_version : '?'})`];
+      if (st === 'quiet') return ['Sensor quiet', `CrowdStrike sensor has not checked in for ${CS_QUIET_DAYS} days or more${c && c.last_seen ? ` (last ${fmtDate(c.last_seen)})` : ''}`];
+      const top = c && csNewest[c.platform_name || ''];
+      return ['Old sensor', `CrowdStrike sensor ${c ? c.agent_version : '?'}, more than two releases behind the newest in the estate (${top ? top.join('.') : '?'})`];
+    }
+    case 'stale': return ['Rapid7 scan stale', d == null ? 'Rapid7 has never assessed it'
+      : `Rapid7 last assessed it ${fmtDate(a.last_assessed)} (${d} days before the snapshot)`];
+    case 'retired': return ['Retired, still scanned', 'Freshservice says retired, but Rapid7 still has it: a clean-up candidate'];
+    case 'agentless': return ['Scan only', 'No Rapid7 Insight agent: assessed only when a credentialed scan reaches it'];
+    default: return [k, k];
+  }
+}
+function problems(a) {
+  return PROBLEM_ORDER.filter((k) => hasProblem(a, k)).map((k) => {
+    const [short, long] = problemWords(a, k);
+    return { k, short, long };
+  });
+}
+
+/* Everything but the Problem filter: the scope the figures count over. */
+function inScope(a) {
+  if (filters.q) {
+    const q = filters.q;
+    const u = lastUser(a);
+    if (!String(a.host_name || '').toLowerCase().includes(q) && !String(a.ip || '').toLowerCase().includes(q)
+        && !(u && u.user.toLowerCase().includes(q))) return false;
+  }
+  if (filters.kind !== 'all' && kindOf(a) !== filters.kind) return false;
+  if (filters.owner && (filters.owner === NO_OWNER ? !!a.owner : a.owner !== filters.owner)) return false;
+  return true;
+}
+function matches(a) {
+  if (!inScope(a)) return false;
+  if (filters.lens === 'all') return true;
+  if (filters.lens === 'any') return a._p.length > 0;
+  if (filters.lens === 'none') return a._p.length === 0;
+  return hasProblem(a, filters.lens);
+}
+const rowsAll = () => assets.concat(meOnly, csOnly, dsOnly);
+
+/* Work out each row's problems and sort keys once per render. */
+function annotate(rows) {
+  rows.forEach((a) => {
+    a._p = problems(a);
+    a.problems = a._p.length;
+    const u = lastUser(a);
+    a.last_user = u ? u.user : null;
+    a.r7_rank = MARK_RANK[r7View(a)[0]];
+    a.nj_rank = MARK_RANK[NJ[njState(a)][0]];
+    a.me_rank = MARK_RANK[meView(a)[0]];
+    a.cs_rank = MARK_RANK[csView(a)[0]];
+  });
+  return rows;
+}
+function shownRows() {
+  return annotate(rowsAll()).filter(matches).sort((a, b) =>
+    cmp(a[sort.key], b[sort.key], sort.dir) || cmp(a.host_name, b.host_name, 'asc'));
+}
+
+/* "Windows Server 2019 Standard Edition" -> "Windows Server 2019", so the OS
+   fits one line; the full name is in the cell's hover and the export. */
+const shortOs = (os) => String(os || '')
+  .replace(/^Microsoft\s+/i, '')
+  .replace(/\s+(Standard|Datacenter|Enterprise|Essentials|Pro|Professional|Business|Education)(\s+Edition)?\b/i, (m, ed) => (/^(Enterprise|Pro|Professional|Business|Education)$/i.test(ed) ? ` ${ed}` : ''))
+  .replace(/\s+Edition\b/i, '')
+  .replace(/\s{2,}/g, ' ').trim();
+
+/* The filters as words: the chips under the bar, the export's note and its
+   file name all say the same thing. */
+const LENS_WORD = () => Object.fromEntries([...$('#lens').options].map((o) => [o.value, o.textContent]));
+function activeFilters() {
+  const out = [];
+  if (filters.q) out.push({ key: 'q', label: `Search: ${filters.q}`, slug: filters.q });
+  if (filters.kind !== 'all') out.push({ key: 'kind', label: `Type: ${$('#kind').selectedOptions[0].textContent}`, slug: filters.kind + 's' });
+  if (filters.owner) out.push({ key: 'owner', label: `Owner: ${filters.owner === NO_OWNER ? 'none recorded' : filters.owner}`, slug: filters.owner === NO_OWNER ? 'no-owner' : filters.owner });
+  if (filters.lens !== 'all') out.push({ key: 'lens', label: `Problem: ${LENS_WORD()[filters.lens] || filters.lens}`, slug: LENS_WORD()[filters.lens] || filters.lens });
+  return out;
+}
+function renderChips() {
+  const act = activeFilters();
+  const box = $('#chips');
+  box.hidden = !act.length;
+  box.innerHTML = act.map((f) => `<span class="cov-chip">${esc(f.label)}<button type="button" class="cov-chipx"
+      data-clear="${esc(f.key)}" aria-label="Remove ${esc(f.label)}">&times;</button></span>`).join('')
+    + (act.length > 1 ? '<button type="button" class="btn btn-quiet cov-clearall" data-clear="all">Clear all</button>' : '');
+}
+
+function render() {
+  const tbody = $('#rows');
+  const all = shownRows();
+  markSort($('#tbl'), sort);
+  renderChips();
+  const total = rowsAll().length;
+  $('#rowcount').textContent = `${num(all.length)} of ${num(total)} machines`;
+  $('#rowcount').title = `${num(assets.length)} Rapid7 assets${meOnly.length ? ` + ${num(meOnly.length)} only in ManageEngine` : ''}${csOnly.length ? ` + ${num(csOnly.length)} only in CrowdStrike` : ''}${dsOnly.length ? ` + ${num(dsOnly.length)} found by CrowdStrike` : ''}`;
+  $('#exportlabel').textContent = `Export ${num(all.length)} machine${all.length === 1 ? '' : 's'}`;
+  $('#exportmenu').dataset.empty = all.length ? '' : '1';
+  if (!all.length) $('#exportmenu').open = false;
+
+  if (!all.length) {
+    tbody.innerHTML = `<tr><td colspan="10"><div class="emptystate panel">
+      <b>${fetchedAt ? 'Nothing matches these filters.' : 'No Rapid7 data cached yet.'}</b>
+      <span class="hint">${fetchedAt ? 'Remove a filter above to widen the view.'
+        : 'Refresh Rapid7 on the Exposure page to populate this.'}</span></div></td></tr>`;
+    $('#footer').innerHTML = '';
+    return;
+  }
+
+  const rows = showAll ? all : all.slice(0, ROW_CAP);
+  /* One line a machine. The second column is the IP, or for a machine Rapid7
+     has no record of, where it was found (its domain, or "seen by our
+     servers"); a Rapid7 asset's scan site name said nothing there. */
+  tbody.innerHTML = rows.map((a) => { const r7 = r7View(a); return `<tr>
+    <td><span class="vhost" title="${esc(a.host_name || '')}">${esc(a.host_name || a.rapid7_id || '—')}</span></td>
+    <td class="vsub cov-ip">${esc(a.ip || (notR7(a) ? a.site : '') || '—')}</td>
+    <td class="cov-os" title="${esc(`${a.os || ''} · ${KIND_WORD[kindOf(a)]}`)}">${esc(shortOs(a.os) || '—')}</td>
+    <td class="cov-own">${esc(a.owner || '—')}</td>
+    <td class="cov-user" title="${esc(lastUserWhy(a))}">${esc(a.last_user || '—')}</td>
+    <td class="cov-mk cov-gs">${mark(r7[0], r7[1], r7[2])}</td>
+    <td class="num">${notR7(a) ? '<span class="vsub">—</span>' : ageLabel(scanAge(a), STALE_DAYS)}</td>
+    <td class="cov-mk cov-gs">${flag(NJ, njState(a))}</td>
+    <td class="cov-mk">${meFlag(a)}</td>
+    <td class="cov-mk cov-gs">${csFlag(a)}</td>
+  </tr>`; }).join('');
+  $('#footer').innerHTML = capFooter(rows.length, all.length, () => { showAll = true; render(); });
+}
+
+/* The owner list comes from the data, busiest first. */
+function fillOwners() {
+  const counts = new Map();
+  let none = 0;
+  rowsAll().forEach((a) => { if (a.owner) counts.set(a.owner, (counts.get(a.owner) || 0) + 1); else none += 1; });
+  const sel = $('#owner');
+  const opts = [...counts.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
+    .map(([o, n]) => `<option value="${esc(o)}">${esc(o)} (${num(n)})</option>`).join('');
+  sel.innerHTML = `<option value="">All owners</option>${opts}${none ? `<option value="${NO_OWNER}">No owner recorded (${num(none)})</option>` : ''}`;
+  sel.value = filters.owner;
+  if (sel.value !== filters.owner) { sel.value = ''; }
+}
+
+/* The figures count what the type, owner and search filters leave: picking
+   "Billing" and "Servers" makes every figure Billing's servers. */
+function kpis() {
+  const set = (id, v, cls) => { const e = $(id); e.textContent = v; e.className = 'kfig' + (cls ? ' ' + cls : ''); };
+  const scoped = annotate(rowsAll()).filter(inScope);
+  const r7 = scoped.filter((a) => !notR7(a));
+  const count = (lens) => scoped.filter((a) => hasProblem(a, lens)).length;
+  covNarrowed = !!(filters.q || filters.kind !== 'all' || filters.owner);
+  const agent = r7.filter((a) => a.has_agent).length;
+  set('#k-total', num(r7.length));
+  $('#k-total-note').textContent = covNarrowed ? 'matching the filters' : 'UK & Ireland';
+  set('#k-agent', `${pct(agent, r7.length)}%`, pct(agent, r7.length) >= 90 ? 'ok' : '');
+  $('#k-agent-note').textContent = `${num(agent)} of ${num(r7.length)} · ${num(r7.length - agent)} scan-only`;
+  const stale = count('stale');
+  set('#k-stale', num(stale), stale ? '' : 'ok');
+  $('#k-stale-note').textContent = `no scan in ${STALE_DAYS}d before the snapshot`;
+
+  /* These need the other inventories, so they stay "no data" until those
+     land rather than briefly showing a zero that means "not loaded". */
+  if (loaded.nj) { const n = count('gap'); set('#k-gap', num(n), n ? 'alert' : 'ok'); }
+  if (loaded.fs) { const n = count('retired'); set('#k-retired', num(n), n ? '' : 'ok'); }
+  if (loaded.me) {
+    const gaps = count('noagent'), down = count('medown'), only = count('meonly');
+    set('#k-noagent', num(gaps), gaps ? 'alert' : 'ok');
+    set('#k-medown', num(down), down ? '' : 'ok');
+    set('#k-unseen', num(only), only ? 'alert' : 'ok');
+    $('#k-unseen-note').textContent = 'ManageEngine scans it, Rapid7 has no record'
+      + (meNeverScanned && !covNarrowed ? ` · ${num(meNeverScanned)} more on its roster never scanned` : '');
+  }
+  if (loaded.cs) {
+    if (!csAt) {
+      ['#k-nocs', '#k-csold', '#k-csonly', '#k-csfound'].forEach((id) => set(id, '—'));
+      $('#k-nocs-note').textContent = csConnected
+        ? 'not pulled yet: press Refresh CrowdStrike'
+        : 'CrowdStrike not connected on this machine';
+    } else {
+      const none = count('nosensor'), weak = count('csold'), only = count('csonly');
+      set('#k-nocs', num(none), none ? 'alert' : 'ok');
+      set('#k-csold', num(weak), weak ? '' : 'ok');
+      set('#k-csonly', num(only), only ? 'alert' : 'ok');
+      $('#k-csold-note').textContent = `of ${num(csBy.size)} sensors · quiet ${CS_QUIET_DAYS}d+, reduced mode, or 3+ releases behind`;
+      if (dsMeta.fetched_at) {
+        const found = count('found');
+        set('#k-csfound', num(found), found ? 'alert' : 'ok');
+        const note = $('#k-csfound-note');
+        note.textContent = `seen by our servers · ${num(scoped.filter((a) => a.ds_only).length)} not in Rapid7`
+          + (dsMeta.ad_only && !covNarrowed ? ` · ${num(dsMeta.ad_only)} AD-only not counted` : '');
+        note.title = `Not listed: ${num(dsMeta.unsupported || 0)} phones, printers and TVs that cannot run a sensor; `
+          + `${num(dsMeta.workstation_only || 0)} devices seen only from laptops (mostly home Wi-Fi); `
+          + `${num(dsMeta.ad_only || 0)} Active Directory objects with no other sign of life (not live); `
+          + `${num(dsMeta.unnamed || 0)} with no name to match on.`;
+      }
+    }
+  }
+}
+
+/* ------------------------------------------------------------- export
+
+   Written for a team outside security, so no internal codes such as
+   "notin", "rfm" and "na", no ages in days with no date, and no Rapid7
+   jargon. One row a machine, in the table's order; every state
+   in words; dates, not ages; a Problems column that says what is wrong. The
+   Excel file adds a title, what was filtered and an About sheet; the CSV is
+   the same rows for anyone who wants to load them somewhere. */
+const isoDay = (v) => { if (!v) return ''; const t = Date.parse(v); return Number.isNaN(t) ? '' : new Date(t).toISOString().slice(0, 10); };
+const EXPORT_COLS = [
+  ['Host', 30, 'The machine\'s name as the source that found it records it.'],
+  ['IP address', 16, 'From Rapid7, or ManageEngine for machines Rapid7 has no record of.'],
+  ['Operating system', 34, 'As the source records it.'],
+  ['Type', 13, 'Server, Endpoint (laptop or desktop) or Other device (network kit, appliances, unknown).'],
+  ['Owner', 18, 'The owner tag in Rapid7. Blank where none is recorded.'],
+  ['Last logged-in user', 24, 'Who last logged in: NinjaOne for the endpoints it manages, otherwise the CrowdStrike sensor. Blank where neither records one.'],
+  ['Last login', 12, 'Date of that login (NinjaOne: when the device last checked in).'],
+  ['Login seen by', 13, 'NinjaOne or CrowdStrike.'],
+  ['Found in', 26, 'Rapid7, or the tool that knows a machine Rapid7 has no record of.'],
+  ['Problems', 60, 'Everything flagged on the machine, worst first, separated by semicolons. Blank: nothing flagged.'],
+  ['Problem count', 9, 'How many problems are listed.'],
+  ['Rapid7', 18, 'Agent (Insight agent installed), Scan only (assessed only when a credentialed scan reaches it), or Not in Rapid7.'],
+  ['Rapid7 last assessed', 14, 'Date Rapid7 last assessed it.'],
+  ['NinjaOne', 22, 'Workplace IT\'s endpoint patching. "Not its job" for servers and network kit.'],
+  ['ManageEngine', 30, 'Cloud Ops\' server patching agent. "Not its job" for endpoints and network kit.'],
+  ['ManageEngine last scan', 14, 'Date of ManageEngine\'s last good scan.'],
+  ['ManageEngine patches missing', 12, 'Security and third-party patches ManageEngine reports missing or failed. Blank where ManageEngine does not manage it.'],
+  ['of which critical', 10, 'Of those, rated critical.'],
+  ['CrowdStrike', 28, 'Whether a Falcon sensor is on it. Every Windows, Mac or Linux machine should have one. Workplace IT\'s CrowdStrike only: Cloud Ops machines report to Cloud Ops\' own CID, which this dashboard cannot see, so "No sensor" on a Cloud Ops server means none visible here, not necessarily none.'],
+  ['Sensor version', 14, 'The CrowdStrike sensor\'s version.'],
+  ['Sensor last seen', 14, 'Date the sensor last checked in.'],
+  ['Freshservice', 12, '"Retired" when Freshservice marks it retired.'],
+];
+function exportRows(rows) {
+  return rows.map((a) => {
+    const m = meOf(a), c = csOf(a), cnt = (m && m.counts) || {};
+    const r7 = r7View(a);
+    const u = lastUser(a);
+    return [a.host_name || a.rapid7_id || '', a.ip || '', a.os || '', KIND_WORD[kindOf(a)], a.owner || '',
+      u ? u.user : '', u && u.at ? isoDay(new Date(u.at).toISOString()) : '', u ? u.from : '',
+      sourceWord(a), a._p.map((p) => p.long).join('; '), a._p.length,
+      notR7(a) ? 'Not in Rapid7' : r7[1], notR7(a) ? '' : isoDay(a.last_assessed),
+      NJ_WORD[njState(a)], ME_WORD[meState(a)], m ? isoDay(m.last_good_scan) : '',
+      m ? (cnt.missing || 0) + (cnt.failed || 0) : '', m ? cnt.critical || 0 : '',
+      CS_WORD[csState(a)], c ? c.agent_version || '' : '', c ? isoDay(c.last_seen) : '',
+      retired.has(shortName(a.host_name)) ? 'Retired' : ''];
+  });
+}
+function exportStemName(word) {
+  const parts = activeFilters().map((f) => f.slug);
+  const slug = parts.join('-').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  return `coverage-uk-${word}${slug ? `-${slug}` : ''}-${new Date().toISOString().slice(0, 10)}`;
+}
+const whenText = (at) => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const sourceDates = () => [['Rapid7', fetchedAt], ['NinjaOne', njAt], ['ManageEngine', meAt],
+  ['CrowdStrike', csAt], ['Freshservice', fsAt]];
+/* The remediation list: what the team doing the fixing needs and nothing
+   else: which machine, how to reach it, who uses it, and
+   what each of the four tools says about it. */
+const REM_COLS = [
+  ['Host', 32, 'The machine\'s name as the source that found it records it.'],
+  ['IP address', 16, 'From Rapid7, or ManageEngine for machines Rapid7 has no record of.'],
+  ['Last logged-in user', 28, 'Who last logged in: NinjaOne for the endpoints it manages, otherwise the CrowdStrike sensor. Blank where neither records one.'],
+  ['Rapid7', 18, 'Agent (Insight agent installed), Scan only (assessed only when a credentialed scan reaches it), or Not in Rapid7.'],
+  ['CrowdStrike', 30, 'Whether a Falcon sensor is on it. Every Windows, Mac or Linux machine should have one. Workplace IT\'s CrowdStrike only: Cloud Ops machines report to Cloud Ops\' own CID, which this dashboard cannot see, so "No sensor" on a Cloud Ops server means none visible here, not necessarily none.'],
+  ['NinjaOne', 24, 'Workplace IT\'s endpoint patching. "Not its job" for servers and network kit.'],
+  ['ManageEngine', 30, 'Cloud Ops\' server patching agent. "Not its job" for endpoints and network kit.'],
+];
+function remRows(rows) {
+  return rows.map((a) => {
+    const u = lastUser(a);
+    return [a.host_name || a.rapid7_id || '', a.ip || '', u ? u.user : '',
+      notR7(a) ? 'Not in Rapid7' : r7View(a)[1], CS_WORD[csState(a)], NJ_WORD[njState(a)], ME_WORD[meState(a)]];
+  });
+}
+const EXPORTS = {
+  rem: { word: 'remediation', title: 'Coverage remediation list: UK & Ireland', cols: REM_COLS, rows: remRows },
+  full: { word: 'full', title: 'Coverage: UK & Ireland', cols: EXPORT_COLS, rows: exportRows },
+};
+function exportCSV(kind) {
+  const x = EXPORTS[kind];
+  downloadCSV(`${exportStemName(x.word)}.csv`, x.cols.map((c) => c[0]), x.rows(shownRows()));
+}
+function exportXLSX(kind) {
+  const x = EXPORTS[kind];
+  const rows = shownRows();
+  const act = activeFilters();
+  const note = `${num(rows.length)} machines · ${act.length ? act.map((f) => f.label).join(' · ') : 'no filters'} · exported ${whenText(Date.now())}`;
+  const head = x.cols.map((c) => ({ v: c[0], s: 'head' }));
+  const machines = { name: 'Machines', cols: x.cols.map((c) => c[1]), freeze: 4, filter: 3, selected: true,
+    rows: [[{ v: x.title, s: 'title' }], [{ v: note, s: 'note' }], [], head, ...x.rows(rows)] };
+  const about = { name: 'About', cols: [30, 100], rows: [
+    [{ v: 'About this export', s: 'title' }],
+    [{ v: 'From the Exposure Dashboard\'s Coverage page: which tools are looking after each machine. Read-only; nothing was changed in any tool.', s: 'note' }],
+    [],
+    [{ v: 'Filters', s: 'head' }, { v: act.length ? act.map((f) => f.label).join(' · ') : 'None: every machine', s: 'head' }],
+    [],
+    [{ v: 'Data as of', s: 'head' }, { v: '', s: 'head' }],
+    ...sourceDates().map(([n, at]) => [n, at ? whenText(at) : 'not loaded']),
+    [],
+    [{ v: 'Column', s: 'head' }, { v: 'What it means', s: 'head' }],
+    ...x.cols.map((c) => [c[0], c[2]]),
+    [],
+    [{ v: 'How machines are matched', s: 'head' }, { v: '', s: 'head' }],
+    ['', 'By short host name across the tools. A machine no tool can match shows as missing from that tool: a prompt to look, not a verdict.'],
+    ['', `"Stale" means no Rapid7 or ManageEngine scan in ${STALE_DAYS} days before that tool's data was taken; "Sensor quiet" means no check-in for ${CS_QUIET_DAYS} days.`],
+  ] };
+  downloadBlob(`${exportStemName(x.word)}.xlsx`, xlsxBlob([machines, about]));
+}
+
+async function load() {
+  const res = await vmGet('/api/rapid7-assets');
+  assets = res.assets || [];
+  fetchedAt = res.fetched_at;
+  if (info) info.setFresh(fetchedAt, {
+    source: assets.some((a) => a.synthetic) ? 'Seeded demo inventory' : 'Rapid7 assets',
+  });
+  fillOwners();
+  kpis();
+  render();
+}
+
+/* The three joins load independently and re-render as they arrive: the table is
+   readable with the Rapid7 column alone, and each tool fills its own column. */
+async function loadJoins() {
+  const add = (set, from) => from.forEach((n) => set.add(n));
+  await Promise.allSettled([
+    vmGet('/api/ninja-devices').then((r) => {
+      add(ninja, nameSet(r.devices, ['name', 'dns', 'match_names']));
+      njUser = new Map();
+      (r.devices || []).forEach((d) => {
+        if (!d.owner) return;
+        [d.name, d.dns, ...(d.match_names || [])].forEach((n) => {
+          const k = shortName(n);
+          if (k && !njUser.has(k)) njUser.set(k, { user: d.owner, at: d.last_contact });
+        });
+      });
+      njAt = r.fetched_at; loaded.nj = true;
+    }),
+    vmGet('/api/freshservice').then((r) => {
+      (r.assets || []).forEach((a) => {
+        if (a.hostname && /retired/i.test(a.asset_state || '')) retired.add(shortName(a.hostname));
+      });
+      fsAt = r.fetched_at;
+      loaded.fs = true;
+    }),
+    loadMe(),
+    loadCs(),
+  ]);
+  await buildCsOnly();
+  fillOwners();
+  kpis();
+  render();
+}
+
+/* CrowdStrike's sensors. Joined by name like the rest; the rows it adds are
+   built once Rapid7 and ManageEngine have both landed (buildCsOnly), so a
+   machine already shown as only in ManageEngine is not listed twice. */
+async function loadCs() {
+  const r = await vmGet('/api/crowdstrike');
+  csAt = r.fetched_at;
+  csConnected = !!r.connected;
+  csHosts = r.hosts || [];
+  csBy = new Map();
+  csNewest = {};
+  csHosts.forEach((c) => {
+    const k = shortName(c.hostname);
+    if (!k) return;
+    /* Two records for one name (a rebuilt machine): keep the one seen last. */
+    const had = csBy.get(k);
+    if (!had || String(c.last_seen || '') > String(had.last_seen || '')) csBy.set(k, c);
+    const v = csVer(c.agent_version), p = c.platform_name || '';
+    if (v && (!csNewest[p] || v[0] > csNewest[p][0] || (v[0] === csNewest[p][0] && v[1] > csNewest[p][1]))) csNewest[p] = v;
+  });
+  const ds = r.discover || {};
+  dsMeta = ds;
+  dsBy = new Map();
+  (ds.unmanaged || []).forEach((d) => {
+    const k = shortName(d.hostname);
+    if (k && !dsBy.has(k)) dsBy.set(k, d);
+  });
+  loaded.cs = true;
+}
+async function buildCsOnly() {
+  await r7Ready;
+  const seen = nameSet(assets, ['host_name']);
+  meOnly.forEach((m) => seen.add(shortName(m.host_name)));
+  csOnly = [...csBy.entries()].filter(([k]) => !seen.has(k)).map(([, c]) => ({
+    host_name: c.hostname,
+    os: [c.platform_name, c.os_version].filter(Boolean).join(' · ') || c.product_type_desc || '',
+    owner: '', ip: '', site: c.machine_domain || '', cs_only: true, cs: c,
+  }));
+  /* Found-without-a-sensor machines nothing above lists. A sensor record for
+     the same name wins: Discover can lag a fresh install by a day. */
+  csOnly.forEach((c) => seen.add(shortName(c.host_name)));
+  dsOnly = [...dsBy.entries()].filter(([k]) => !seen.has(k) && !csBy.has(k)).map(([, d]) => ({
+    host_name: d.hostname,
+    os: d.os_version || (d.system_manufacturer ? `${d.system_manufacturer} device` : ''),
+    owner: '', ip: '', site: d.machine_domain || (d.seen_by === 'server' ? 'seen by our servers' : ''),
+    ds_only: true, ds: d,
+  }));
+}
+
+/* ManageEngine's machines, and the ones Rapid7 has no record of. Needs the
+   Rapid7 list to tell which are which, so it waits for load(). */
+let r7Ready = null;
+async function loadMe() {
+  const r = await vmGet('/api/manageengine');
+  await r7Ready;
+  meAt = r.fetched_at;
+  meBy = new Map();
+  (r.systems || []).forEach((m) => {
+    [m.name, m.fqdn].forEach((n) => { const k = shortName(n); if (k && !meBy.has(k)) meBy.set(k, m); });
+  });
+  const seen = nameSet(assets, ['host_name']);
+  /* Only machines ManageEngine has scanned: its roster also holds agents that
+     never reported (mostly long offline), which are not evidence of a live
+     machine Rapid7 misses. They are counted in the figure's note. */
+  const unseen = (r.systems || []).filter((m) => !seen.has(shortName(m.name)) && !seen.has(shortName(m.fqdn)));
+  meNeverScanned = unseen.filter((m) => m.scan === 'not scanned').length;
+  meOnly = unseen.filter((m) => m.scan !== 'not scanned')
+    .map((m) => ({ host_name: m.fqdn || m.name, os: m.os, owner: '', ip: m.ip, site: m.domain,
+                   me_only: true, me: m }));
+  loaded.me = !!r.fetched_at;
+}
+
+/* Column widths. The right edge of each header but the last is a handle:
+   drag it, or focus it and use the arrow keys. Widening a column takes the
+   room from the one to its right and narrowing gives it back, so the table
+   always fits the page and no column is pushed off the edge.
+   The widths are kept as shares of the table, so they still fit after the
+   window changes size; they are remembered in this browser, and
+   double-clicking any handle puts every column back. */
+const COLW_KEY = 'coverage-colw-share';
+const COL_MIN = 48;
+function wireResize() {
+  const cols = [...$$('#tbl col')];
+  const heads = [...$$('#tbl tr.cov-colrow th')];
+  cols.forEach((c) => { c.dataset.w = c.style.width || ''; });
+  const apply = (share) => share.forEach((f, i) => { cols[i].style.width = `${(f * 100).toFixed(3)}%`; });
+  const reset = () => {
+    try { localStorage.removeItem(COLW_KEY); } catch { /* nothing kept */ }
+    cols.forEach((c) => { c.style.width = c.dataset.w; });
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(COLW_KEY) || 'null');
+    const sum = Array.isArray(saved) ? saved.reduce((t, x) => t + x, 0) : 0;
+    if (Array.isArray(saved) && saved.length === cols.length && saved.every((x) => x > 0) && Math.abs(sum - 1) < 0.01) apply(saved);
+  } catch { /* a blocked or corrupt store just means the default widths */ }
+  const widths = () => heads.map((th) => th.getBoundingClientRect().width);
+  /* Move the boundary between column i and i+1 by `delta` pixels from `base`. */
+  const move = (base, i, delta) => {
+    const w = base.slice();
+    const d = Math.max(COL_MIN - w[i], Math.min(delta, w[i + 1] - COL_MIN));
+    w[i] += d;
+    w[i + 1] -= d;
+    const total = w.reduce((t, x) => t + x, 0);
+    const share = w.map((x) => x / total);
+    apply(share);
+    try { localStorage.setItem(COLW_KEY, JSON.stringify(share)); } catch { /* not kept */ }
+  };
+  heads.slice(0, -1).forEach((th, i) => {
+    const h = document.createElement('span');
+    h.className = 'cov-rsz';
+    h.tabIndex = 0;
+    h.setAttribute('role', 'separator');
+    h.setAttribute('aria-orientation', 'vertical');
+    h.setAttribute('aria-label', `Resize the ${th.textContent.trim()} column`);
+    h.title = 'Drag to resize · double-click to reset every column';
+    th.appendChild(h);
+    h.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const x0 = e.clientX, base = widths();
+      h.setPointerCapture(e.pointerId);
+      h.classList.add('on');
+      const drag = (ev) => move(base, i, ev.clientX - x0);
+      const up = () => {
+        h.classList.remove('on');
+        h.removeEventListener('pointermove', drag);
+        h.removeEventListener('pointerup', up);
+      };
+      h.addEventListener('pointermove', drag);
+      h.addEventListener('pointerup', up);
+    });
+    /* The handle sits on a sortable header: its clicks are not sorts. */
+    h.addEventListener('click', (e) => e.stopPropagation());
+    h.addEventListener('dblclick', (e) => { e.stopPropagation(); reset(); });
+    h.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        move(widths(), i, e.key === 'ArrowRight' ? 16 : -16);
+      }
+      e.stopPropagation();
+    });
+  });
+}
+
+let info = null;                        /* the About popout; owns the freshness line */
+
+document.addEventListener('DOMContentLoaded', () => {
+  startClock();
+  info = pageInfo({ label: 'About this page', into: '.nx-titlerow', at: 'end' });
+  sortable($('#tbl'), sort, render);
+  wireResize();
+  view.apply({ q: '#q' });
+  $('#qclear').hidden = !filters.q;
+  const refresh = () => { showAll = false; kpis(); render(); };
+  $('#q').addEventListener('input', (e) => {
+    view.set({ q: e.target.value.trim().toLowerCase() });
+    $('#qclear').hidden = !filters.q; refresh();
+  });
+  $('#qclear').addEventListener('click', () => {
+    $('#q').value = ''; view.set({ q: '' }); $('#qclear').hidden = true; refresh();
+  });
+  $('#kind').value = filters.kind;
+  if ($('#kind').value !== filters.kind) { view.set({ kind: 'all' }); $('#kind').value = 'all'; }
+  $('#kind').addEventListener('change', (e) => { view.set({ kind: e.target.value }); refresh(); });
+  $('#owner').addEventListener('change', (e) => { view.set({ owner: e.target.value }); refresh(); });
+  const showLens = (lens) => {
+    $('#lens').value = lens;
+    if ($('#lens').value !== lens) $('#lens').value = 'all';   // a lens saved before it was renamed
+    $$('.cov-fig[data-lens]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.lens === lens)));
+  };
+  const setLens = (lens) => { view.set({ lens }); showLens(lens); showAll = false; render(); };
+  $('#lens').addEventListener('change', (e) => setLens(e.target.value));
+  /* A chip's × clears that one filter; "Clear all" clears every one. */
+  $('#chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-clear]');
+    if (!b) return;
+    const k = b.dataset.clear;
+    if (k === 'q' || k === 'all') { $('#q').value = ''; view.set({ q: '' }); $('#qclear').hidden = true; }
+    if (k === 'kind' || k === 'all') { view.set({ kind: 'all' }); $('#kind').value = 'all'; }
+    if (k === 'owner' || k === 'all') { view.set({ owner: '' }); $('#owner').value = ''; }
+    if (k === 'lens' || k === 'all') { view.set({ lens: 'all' }); showLens('all'); }
+    refresh();
+  });
+  /* A figure applies its filter, or clears it when it is already on, and
+     brings the table into view. */
+  $$('.cov-fig[data-lens]').forEach((b) => b.addEventListener('click', () => {
+    setLens(filters.lens === b.dataset.lens ? 'all' : b.dataset.lens);
+    $('#t-coverage').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  showLens(filters.lens);
+  $('#legend').insertAdjacentHTML('beforeend', Object.entries(MARK_WORD)
+    .map(([k, w]) => `<span class="cov-lg">${mark(k, w)}${esc(w)}</span>`).join('')
+    + '<span class="cov-lg cov-lgnote">hover a mark for what it means on that machine</span>');
+  /* The export menu: nothing to export, nothing to open. */
+  $('#exportmenu > summary').addEventListener('click', (e) => {
+    if ($('#exportmenu').dataset.empty) { e.preventDefault(); toast('Nothing to export', 'No machine matches these filters.', 'err'); }
+  });
+  $('#exportmenu').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-export]');
+    if (!b) return;
+    const [kind, type] = b.dataset.export.split('-');
+    if (type === 'csv') exportCSV(kind); else exportXLSX(kind);
+    $('#exportmenu').open = false;
+  });
+  /* A menu closes on a click outside it, and opening one closes the other. */
+  document.addEventListener('click', (e) => {
+    $$('.cov-menu[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; });
+  });
+  /* loadJoins, not load: this refreshes the retired set and the KPIs that read
+     it. Re-pulling the Rapid7 assets as well would be a second call for data
+     the button did not touch, and would reset the freshness line to a fetch
+     that told us nothing new. */
+  wireRefresh($('#refresh-fs'), 'freshservice', async () => {
+    retired.clear();
+    loaded.fs = false;
+    await loadJoins();
+  });
+
+  r7Ready = load().catch((e) => vmFail($('#rows').closest('.vtwrap'), e));
+  wireRefresh($('#refresh-me'), 'manageengine', async () => {
+    loaded.me = false;
+    await loadMe();
+    await buildCsOnly();
+    fillOwners();
+    kpis();
+    render();
+  });
+  wireRefresh($('#refresh-cs'), 'crowdstrike', async () => {
+    loaded.cs = false;
+    await loadCs();
+    await buildCsOnly();
+    fillOwners();
+    kpis();
+    render();
+  });
+  loadJoins();
+});
+</script>
+<script nonce="{{ csp_nonce }}">
+/* Change since the last snapshot where the history counts it the same way
+   (vm/trends.py _r7_agg): assets. The agent tile is a percentage and the history
+   keeps a count, so it gets no arrow (it read "98% down 93%" when it had one);
+   the joined numbers (not managed, retired, stale) are not kept over time.
+   Hidden while a filter narrows the figure: the history is the whole estate. */
+nxKpiTrends({
+  'k-total': { then: (h) => (covNarrowed ? null : h.rapid7 && h.rapid7.assets), worseUp: null },
+});
+</script>
+{% endblock %}

@@ -1,0 +1,1495 @@
+{% extends "vm/_base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Sweeps{% endblock %}
+
+{% block content %}
+{# Hidden, not deleted: pageInfo() lifts this into the "About this page" button
+   beside the page title. Keeping it as markup means the words live with the page
+   they describe rather than inside a JavaScript string. #}
+<div class="pageinfo" hidden>
+  <b>One page, three questions about the same estate.</b>
+  <b>By cycle</b> — every finding, from any vendor, grouped by the Patch Tuesday cycle it
+  first appeared in, and how much of it is still open. Microsoft's own monthly release
+  is on the Patch Tuesday page.
+  <b>Old</b> — findings that have been open a long time; cleanup and decommission work.
+  <b>New</b> — findings that have appeared recently.
+  All three come from the <b>configured Rapid7 console</b>, which is only reachable on the VPN.
+  Reading the cached results needs no VPN; refreshing them does.
+</div>
+
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Sweeps</h1></div>
+    <p class="nx-sub">Rapid7 <b>configured console</b> · reading the cache needs no VPN; sweeping does</p>
+  </div>
+  <div class="nx-actions">
+    <span class="tglabel" id="cycle-label">Cycle</span>
+    <select class="vmsel" id="cycle" aria-label="Patch Tuesday cycle"></select>
+    <button class="nx-btn nx-btn-primary" id="refresh">Sweep UK console</button>
+  </div>
+</header>
+
+{# The three lenses as tabs under the title (the same data-f buttons the page
+   script drives), and the Findings | Solutions switch at the end of the row. #}
+<div class="nx-tabrow">
+  <div class="nx-tabs" role="group" aria-label="Lens">
+    <span class="nx-tabgroup">Lens</span>
+    <button class="btn" data-f="lens" data-v="pt" aria-pressed="true" title="Every vendor's findings, grouped by the Patch Tuesday cycle they first appeared in">By cycle</button>
+    <button class="btn" data-f="lens" data-v="aged" aria-pressed="false">Old vulns</button>
+    <button class="btn" data-f="lens" data-v="fresh" aria-pressed="false">New vulns</button>
+  </div>
+  <span class="tglabel">View</span>
+  <button class="btn" data-f="mode" data-v="findings" aria-pressed="true">Findings</button>
+  <button class="btn" data-f="mode" data-v="solutions" aria-pressed="false">Solutions</button>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><span class="klab" id="k1-lab">Findings shown</span><span class="kfig pending" id="k1">—</span><span class="knote" id="k1-note">—</span></div>
+  {# data-sol is the Solutions view's caption; syncMode() swaps it in and puts the
+     words written here back. #}
+  <div class="kpi"><span class="klab">Critical</span><span class="kfig pending" id="k2">—</span><span class="knote">severity as Rapid7 rates it</span></div>
+  <div class="kpi"><span class="klab">With a public exploit</span><span class="kfig pending" id="k3">—</span><span class="knote">Rapid7 lists exploit code · not KEV</span></div>
+  <div class="kpi"><span class="klab" data-sol="Findings on hosts">Device instances</span><span class="kfig pending" id="k4">—</span><span class="knote" data-sol="a finding counted once per host">finding × host pairs to fix</span></div>
+</div>
+
+<section class="tile" id="t-sweep" data-nx-auto>
+  <div class="tile-head">
+    <h2 id="tbl-title">Findings</h2>
+    <span class="tile-note" id="rowcount">—</span>
+    <span class="spacer" style="flex:1"></span>
+    <label class="vmono" id="fixonly-label" style="display:flex;align-items:center;gap:6px;cursor:pointer">
+      <input type="checkbox" id="fixonly" style="accent-color:var(--accent)"> Only with a known fix
+    </label>
+    <button class="btn" id="csv">Export CSV</button>
+    <button type="button" class="nx-iconbtn" data-density aria-pressed="false" aria-label="Compact rows" title="Compact rows">{{ icon("density", 18) }}</button>
+  </div>
+
+  <div class="vmbar">
+    <div class="searchbox" style="max-width:300px">
+      <input id="q" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Search product, title, CVE or KB…" aria-label="Search findings">
+      <button class="sclear" id="qclear" hidden aria-label="Clear search">&times;</button>
+    </div>
+    <span class="tglabel">Rapid7 severity</span>
+    <button class="btn" data-f="sev" data-v="" aria-pressed="true">All</button>
+    <button class="btn" data-f="sev" data-v="Critical" aria-pressed="false">Critical</button>
+    <button class="btn" data-f="sev" data-v="Severe" aria-pressed="false">Severe</button>
+    <span class="tglabel" style="margin-left:8px">Estate</span>
+    <button class="btn" data-f="scope" data-v="" aria-pressed="true">All</button>
+    <button class="btn" data-f="scope" data-v="endpoint" aria-pressed="false">Endpoints</button>
+    <button class="btn" data-f="scope" data-v="server" aria-pressed="false">Servers</button>
+    <span class="tglabel" style="margin-left:8px">Only</span>
+    <button class="btn" data-f="flag" data-v="" aria-pressed="true">Any</button>
+    <button class="btn" data-f="flag" data-v="exploited" aria-pressed="false" title="Rapid7 lists public exploit code for it. Not the same as known exploited (KEV).">Public exploit</button>
+    <button class="btn" data-f="flag" data-v="malware" aria-pressed="false">Malware kit</button>
+    {# Appears only when something is actually filtered. A permanently-visible
+       "clear" on an unfiltered view is noise, and worse, it implies the view is
+       narrowed when it is not. #}
+    <button class="btn btn-quiet" id="clearall" hidden>Clear all</button>
+  </div>
+
+  {# Taller than it was: install paths moved into the per-finding panel, so a
+     row is two lines instead of six and the viewport can show far more of them.
+     The subtraction is everything above the table plus the footer below it,
+     measured rather than guessed. Do not shave it further to make the table
+     longer: what looks like slack under the table is the row-cap footer, and
+     taking it starts the whole page scrolling behind an already-scrolling
+     table. #}
+  <div class="vtwrap" style="--vt-height:calc(100vh - 396px);min-height:440px">
+    <table class="vt" id="tbl">
+      <thead><tr id="head-find">
+        <th class="sortable" data-key="title" data-dir="asc">Finding <span class="sarrow"></span></th>
+        <th class="sortable" data-key="severity" data-dir="asc" style="width:132px">Rapid7 severity <span class="sarrow"></span></th>
+        <th class="sortable num" data-key="cvss" style="width:70px">CVSS <span class="sarrow"></span></th>
+        <th class="sortable num" data-key="device_count" style="width:86px">Hosts <span class="sarrow"></span></th>
+        <th class="sortable num" data-key="age" style="width:92px" id="age-th">Age <span class="sarrow"></span></th>
+      </tr><tr id="head-sol" hidden>
+        <th class="sortable" data-key="title" data-dir="asc" title="What to install or change">Fix <span class="sarrow"></span></th>
+        <th class="sortable num" data-key="findings" style="width:86px" title="Findings this fix closes">Findings <span class="sarrow"></span></th>
+        <th class="sortable num" data-key="critical" style="width:86px" title="Of those, how many Rapid7 rates Critical">Critical <span class="sarrow"></span></th>
+        <th class="sortable num" data-key="exploited" style="width:92px" title="Of those, how many Rapid7 lists public exploit code for. Not the same as known exploited (KEV).">Public exploit <span class="sarrow"></span></th>
+        <th class="sortable num" data-key="hosts" style="width:86px" title="Hosts that need this fix">Hosts <span class="sarrow"></span></th>
+      </tr></thead>
+      <tbody id="rows"><tr><td colspan="5" class="loading">Loading…</td></tr></tbody>
+    </table>
+  </div>
+  <div id="footer"></div>
+</section>
+{% endblock %}
+
+{% block vmscript %}
+<script nonce="{{ csp_nonce }}">
+/* Sweeps — Patch Tuesday, old and new findings on one page.
+
+   They were three separate pages before. They are one here because they are the
+   same query against the same console with a different time window, and because
+   the question an analyst actually has ("is this month's cycle landing, and what
+   is rotting underneath it") needs to be answered by looking at them together.
+
+   Each lens keeps its own cached payload — they are separate sweeps server-side,
+   refreshed separately — so switching lenses never re-fetches what is already in
+   hand, and a lens that has never been swept says so instead of showing zero. */
+
+const LENSES = {
+  pt: {
+    path: '/api/patch-tuesday', title: 'Findings by monthly cycle (all vendors)', ageLabel: 'First seen',
+    solTitle: 'Fixes for this cycle\'s findings',
+    k1: 'Findings in cycle',
+    /* PT findings carry a `published` date; the cycle a finding belongs to is the
+       most recent Patch Tuesday on or before it. */
+    age: (v) => v.first_seen,
+  },
+  aged: {
+    path: '/api/aged-vulns', title: 'Old vulns: open 90 days or more', ageLabel: 'Open for',
+    solTitle: 'Fixes for old vulns',
+    k1: 'Old findings',
+    age: (v) => v.oldest_age_days,
+  },
+  fresh: {
+    path: '/api/fresh', title: 'New vulns: published in the last year', ageLabel: 'Open for',
+    solTitle: 'Fixes for new vulns',
+    k1: 'New findings',
+    age: (v) => v.oldest_age_days,
+  },
+};
+
+const cache = {};                       /* lens -> API payload, fetched once */
+let info = null;                        /* the About popout; owns the freshness line */
+/* Which findings are expanded, and how each open panel is listing itself.
+   Keyed by vid rather than row index so sorting, filtering or switching lens
+   and back does not silently move the open panel onto a different finding. */
+const expanded = new Set();
+const panelMode = new Map();            /* vid -> 'assets' | 'paths' */
+const panelQ = new Map();               /* vid -> host/path filter text */
+const lensOf = () => filters.lens;
+const solutionsMode = () => filters.mode === 'solutions';
+let showAll = false;
+let solutions = null;                   /* vid -> fix text, loaded lazily */
+let assetIPs = null;                    /* SHORTNAME -> ip, for exports */
+let assetOS = null;                     /* SHORTNAME -> os, for the estate scope */
+let assetIPsPromise = null;
+/* The Solutions view. Its answers are cached per filter set, like `cache` is per
+   lens; open panels are keyed by the fix, as the findings' are by vid. */
+const groupCache = new Map();           /* query string -> /api/fix-groups payload */
+const expandedGroups = new Set();
+const groupQ = new Map();               /* fix key -> panel filter text */
+const groupTab = new Map();             /* fix key -> the panel's open list (GTABS) */
+let groupSeq = 0;                       /* only the newest request may draw */
+let groupWanted = '';                   /* the newest request's query, while in flight */
+let groupTimer = null;
+
+/* Lens, cycle and filters survive leaving the page and are reflected in the
+   URL - see viewState(). The lens especially: this page is three views in one,
+   and coming back to Patch Tuesday when you were reading Old vulns is the kind
+   of small betrayal that makes a tool feel untrustworthy. */
+const view = viewState('sweeps', {
+  lens: 'pt', mode: 'findings', cycle: '', q: '', sev: '', flag: '', fixonly: false, scope: '',
+  sort: 'device_count', dir: 'desc',
+});
+const filters = view.all;
+const sort = { get key() { return view.get('sort'); }, set key(v) { view.set({ sort: v }); },
+               get dir() { return view.get('dir'); }, set dir(v) { view.set({ dir: v }); } };
+/* The fixes sort on their own columns. The default is the order the server
+   sends (exploited, then critical, then reach), so the arrow says what it is. */
+const solSort = { key: 'exploited', dir: 'desc' };
+
+/* ------------------------------------------------------------- PT cycles */
+
+/* A finding belongs to the Patch Tuesday cycle it first appeared in. pt_dates
+   comes back newest-first; a finding published on or after a cycle date but
+   before the next one is in that cycle. Anything older than the whole window
+   is "before the window", which is a real answer and not a bucket to hide. */
+function cycleOf(v, dates) {
+  const d = String(v.published || v.first_seen || '').slice(0, 10);
+  if (!d) return '';
+  for (const c of dates) if (d >= c) return c;
+  return 'older';
+}
+
+function monthName(iso) {
+  const d = new Date(iso + 'T00:00:00Z');
+  return Number.isNaN(d.getTime()) ? iso
+    : d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+function buildCycleOptions() {
+  const sel = $('#cycle');
+  const data = cache.pt;
+  const dates = (data && data.pt_dates) || [];
+  const showCycle = lensOf() === 'pt' && dates.length;
+  sel.hidden = !showCycle;
+  $('#cycle-label').hidden = !showCycle;
+  if (!showCycle) return;
+  if (sel.dataset.built === String(dates.length)) return;
+
+  const counts = {};
+  (data.vulns || []).forEach((v) => {
+    const c = cycleOf(v, dates);
+    counts[c] = (counts[c] || 0) + 1;
+  });
+  sel.innerHTML = `<option value="">All ${dates.length} cycles</option>` +
+    dates.map((c) => `<option value="${esc(c)}">${esc(monthName(c))} — ${num(counts[c] || 0)}</option>`).join('') +
+    (counts.older ? `<option value="older">Before the window — ${num(counts.older)}</option>` : '');
+  sel.dataset.built = String(dates.length);
+  // Re-apply the remembered cycle: the options only exist now.
+  sel.value = filters.cycle;
+  if (sel.value !== filters.cycle) view.set({ cycle: '' });
+}
+
+/* ---------------------------------------------------------------- render */
+
+function ageOf(v) {
+  const L = LENSES[lensOf()];
+  const raw = L.age(v);
+  if (lensOf() === 'pt') return raw ? daysSince(raw, (cache[lensOf()] || {}).fetched_at) : null;
+  return raw == null ? null : Number(raw);
+}
+
+function matches(v) {
+  if (filters.sev && String(v.severity || '') !== filters.sev) return false;
+  if (filters.flag === 'exploited' && !v.exploited) return false;
+  if (filters.flag === 'malware' && !v.malware) return false;
+  if (lensOf() === 'pt' && filters.cycle) {
+    if (cycleOf(v, (cache.pt || {}).pt_dates || []) !== filters.cycle) return false;
+  }
+  /* "Touching at least one", not "purely". 1,258 aged findings hit endpoints
+     and servers both; dropping those from the endpoint view would hide the
+     laptops they land on. The counts narrow to the scope instead -- see
+     scopedDevices. */
+  if (filters.scope && !scopedDevices(v).length) return false;
+  if (filters.fixonly && !fixFor(v)) return false;
+  if (filters.q) {
+    const hay = `${v.title || ''} ${v.product || ''} ${(v.cve || []).join(' ')}`.toLowerCase();
+    if (!hay.includes(filters.q) && !fixText(v).includes(filters.q)) return false;
+  }
+  return true;
+}
+
+/* The finding's fixes as a search reads them: a KB number is only ever in the
+   fix ("... Cumulative Update ... (KB5126646)"), so searching one found nothing.
+As app/core/fix_groups.py fix_text(). */
+function fixText(v) {
+  if (!solutions) return '';
+  return ((solutions.vid_rollups || {})[v.vid] || [])
+    .map(id => `${id} ${((solutions.rollups || {})[id] || {}).summary || ''}`)
+    .join(' ').toLowerCase();
+}
+
+/* Distinct install locations across every host this finding was seen on.
+   Summarised by the sweep itself (deduplicated there, where one string can stand
+   for 400 identical per-device copies), so this is free and needs no VPN. */
+function pathsFor(v) {
+  /* Unscoped, use the sweep's own deduplicated summary -- it saw every device,
+     including the ones past the 200 it stored. Scoped, that summary is the
+     wrong set, so the paths are rebuilt from the devices actually in scope. */
+  if (!filters.scope) {
+    return { paths: v.paths || [], total: v.path_count || (v.paths || []).length };
+  }
+  const seen = [...new Set(scopedDevices(v).map((d) => d.path).filter(Boolean))];
+  return { paths: seen, total: seen.length };
+}
+
+/* ------------------------------------------------- affected-assets panel */
+
+/* Every device the sweep stored for this finding, each with its OWN install
+   path where the console gave one. This is why the panel needs no fetch: the
+   sweep already records `devices: [{host, path?, age_days, since}]`, so opening
+   a finding is instant and works off the VPN like the rest of the page.
+
+   OS and configuration findings can have host lists without file paths. */
+/* The devices of a finding that are in the current estate scope.
+
+   Scoping has to reach the COUNTS, not just which rows survive: 1,258 of the
+   6,000 aged findings touch endpoints and servers both, so a mixed finding
+   filtered to "Endpoints" would otherwise still read "456 assets" when three of
+   them are laptops, and the KPIs above would disagree with the filter under
+   them. Everything downstream -- row counts, KPIs, the panel, both exports --
+   reads devices through here. */
+function scopedDevices(v) {
+  const devs = v.devices || [];
+  if (!filters.scope) return devs;
+  return devs.filter((d) => hostKind(d.host, assetOS) === filters.scope);
+}
+
+/* True device total when unscoped; under a scope it can only be what the sweep
+   stored, because a device it never recorded has no hostname to classify.
+   Hosts, not rows: a host with two install paths is two rows and one host. */
+function scopedTotal(v) {
+  return filters.scope ? new Set(scopedDevices(v).map((d) => {
+    const h = String(d.host || '').trim().toLowerCase();       // as uk_scope._host_key
+    return /^\d{1,3}(\.\d{1,3}){3}$/.test(h) ? h : h.split('.')[0];
+  })).size
+    : (v.device_count || (v.devices || []).length);
+}
+
+function assetsFor(v) {
+  const devs = scopedDevices(v);
+  return {
+    devices: devs,
+    stored: devs.length,
+    total: scopedTotal(v),
+    withPath: devs.filter((d) => d.path).length,
+  };
+}
+
+function panelRow(v) {
+  const { devices, stored, total, withPath } = assetsFor(v);
+  const { paths, total: pathTotal } = pathsFor(v);
+  const mode = panelMode.get(v.vid) || 'assets';
+  const q = (panelQ.get(v.vid) || '').toLowerCase();
+  const capped = total > stored;
+
+  /* The sweep stores up to 1,000 devices per finding. When a finding affects more
+     than that, saying so matters: a list that silently stops at 200 reads as the
+     complete answer and would send someone to patch 200 of 456 machines. */
+  /* Only the stored devices carry a hostname, and only a hostname can be
+     classified -- so under a scope a capped finding reports a floor. */
+  const sweepCapped = (v.device_count || 0) > (v.devices || []).length;
+  const cappedNote = capped
+    ? `<div class="vpanel-note">Showing the <b>${num(stored)}</b> assets this sweep stored, of
+       <b>${num(total)}</b> affected. The console sweep caps its per-finding device list;
+       the host count in the table is the true total.</div>`
+    : (filters.scope && sweepCapped
+      ? `<div class="vpanel-note"><b>At least ${num(stored)}</b>, not exactly.
+         This finding affects ${num(v.device_count)} assets but the sweep stored
+         ${num((v.devices || []).length)} of them, and only a stored device has a name to
+         classify — so the ${esc(filters.scope === 'server' ? 'server' : 'endpoint')} count here is a
+         floor. Clear the estate filter for the true total.</div>`
+      : '');
+
+  let body;
+  if (mode === 'paths') {
+    const list = paths.filter((x) => !q || x.toLowerCase().includes(q));
+    /* The sweep keeps a SAMPLE of distinct locations per finding, not all of
+       them -- 8 here against a distinct count that can run to thousands. Listing
+       8 rows under a "1,380 distinct" badge would read as the complete set, so
+       the sample says what it is and points at the view that is complete. */
+    const sampled = pathTotal > paths.length;
+    body = !paths.length
+      ? `<div class="vpanel-note">No install paths on this finding — it is an OS, protocol or
+         configuration issue rather than a file on disk.</div>`
+      : `${sampled ? `<div class="vpanel-note">A <b>sample of ${num(paths.length)}</b> of the
+           <b>${num(pathTotal)}</b> distinct locations — the sweep keeps a handful per finding to stay
+           small. <b>By asset</b> is the complete record of what it stored.</div>` : ''}
+        <div class="vasset-scroll"><div class="nx-alist" role="table" aria-label="Distinct install locations">
+          <div class="nx-arow n2 nx-dhead" role="row"><div role="columnheader">Distinct install location</div>
+            <div role="columnheader" class="num">Stored assets</div></div>
+          <div role="rowgroup">${list.map((pp) => {
+            const n = devices.filter((d) => d.path === pp).length;
+            return `<div class="nx-arow n2" role="row"><div role="cell" class="va-path">${esc(pp)}</div>
+              <div role="cell" class="num">${n ? num(n) : '—'}</div></div>`;
+          }).join('') || `<p class="va-nopath">No location matches “${esc(q)}”.</p>`}</div></div></div>`;
+  } else {
+    const list = devices.filter((d) => !q
+      || String(d.host || '').toLowerCase().includes(q)
+      || String(d.path || '').toLowerCase().includes(q));
+    /* The host and how long it has been open on one line, its install path
+       under the name, as the KEV drawer lists hosts. A finding with no files
+       on disk (an OS update) says so once, in the count above, rather than
+       "not a file on disk" on every one of 491 rows. */
+    body = !devices.length
+      ? `<div class="vpanel-note">This sweep stored no per-asset detail for this finding.</div>`
+      : `<div class="vasset-scroll"><div class="nx-alist" role="table" aria-label="Affected assets">
+          <div class="nx-arow n2 nx-dhead" role="row"><div role="columnheader">Asset${withPath ? ' and install path' : ''}</div>
+            <div role="columnheader" class="num">Open for</div></div>
+          <div role="rowgroup">${list.map((d) => `<div class="nx-arow n2" role="row">
+            <div role="cell"><span class="nx-hname">${vmHostName(d.host || '—')}</span>${d.path
+              ? `<span class="va-path">${esc(d.path)}</span>`
+              : (withPath ? '<span class="nx-hsub">Not a file on disk</span>' : '')}</div>
+            <div role="cell" class="num va-age${(d.age_days || 0) >= 180 ? ' stale' : ''}">${
+              d.age_days == null ? '—' : num(d.age_days) + 'd'}</div>
+          </div>`).join('') || `<p class="va-nopath">No asset matches “${esc(q)}”.</p>`}</div></div></div>`;
+  }
+
+  /* Only offer the deduped view when it actually says something different --
+     one path shared by every host needs no second way of looking at it. */
+  const showToggle = paths.length > 1;
+
+  /* Remediation first: it is the reason most people opened this. */
+  const fix = fixFor(v);
+
+  /* In boxes, as the KEV drawer lays out a CVE: the fix, then the assets with
+     their two views as tabs and the filter and export on a line of their own. */
+  return `<tr class="vdetail" data-detail="${esc(v.vid)}"><td colspan="5">
+    <div class="vpanel">
+      ${fix ? `<section class="dsec"><h4>Known fix</h4><div class="vr-fix">${esc(fix)}</div></section>` : ''}
+      <section class="dsec"><h4>Affected assets <span>${num(total)}</span></h4>
+      ${showToggle ? `<div class="vpanel-bar">
+          <button class="btn" data-pm="assets" data-vid="${esc(v.vid)}" aria-pressed="${mode === 'assets'}">By asset</button>
+          <button class="btn" data-pm="paths" data-vid="${esc(v.vid)}" aria-pressed="${mode === 'paths'}">Distinct locations</button>
+        </div>` : ''}
+      <div class="nx-ptools">
+        ${(devices.length > 8 || paths.length > 8) ? `
+          <span class="vasset-filter"><input type="search" data-pq="${esc(v.vid)}" value="${esc(panelQ.get(v.vid) || '')}"
+            placeholder="Filter ${mode === 'paths' ? 'locations' : 'assets'}…" aria-label="Filter this finding's assets"></span>` : ''}
+        <span class="vcount">${withPath
+          ? `<b>${num(withPath)}</b> of ${num(stored)} stored assets have a path<span class="sep">·</span><b>${num(pathTotal)}</b> distinct location${pathTotal === 1 ? '' : 's'}`
+          : '<span class="none">no install paths on this finding</span>'}</span>
+        <button class="btn" data-pcsv="${esc(v.vid)}"
+                title="This finding's affected assets and their install paths, as they are filtered here">Export assets (CSV)</button>
+      </div>
+      ${cappedNote}
+      ${body}
+      </section>
+    </div>
+  </td></tr>`;
+}
+
+/* The real CVEs on a finding, each once.
+
+   The console lists them in both cases -- "CVE-2022-22965" and
+   "cve-2022-22965" -- so a case-insensitive filter alone kept both and the row
+   then advertised "+1" more CVE than exists. Upper case is the canonical form
+   and the one people paste into a search. */
+function cvesOf(v) {
+  const seen = new Map();
+  for (const c of v.cve || []) {
+    if (!/^CVE-/i.test(c)) continue;
+    const key = c.toUpperCase();
+    if (!seen.has(key)) seen.set(key, key);
+  }
+  return [...seen.values()];
+}
+
+function fixFor(v) {
+  if (!solutions) return null;
+  const ids = (solutions.vid_rollups || {})[v.vid] || [];
+  for (const id of ids) {
+    const r = (solutions.rollups || {})[id];
+    if (r && (r.summary || r.fix)) return r.summary || r.fix;
+  }
+  return null;
+}
+
+/* Is anything actually narrowing the view? The lens is excluded on purpose --
+   see the clear-all handler. */
+function anyFilter() {
+  /* The fix view hides the known-fix checkbox, so a ticked one narrows nothing there. */
+  return !!(filters.q || filters.sev || filters.flag || (filters.fixonly && !solutionsMode())
+            || filters.cycle || filters.scope);
+}
+
+function syncClear() {
+  const b = $('#clearall');
+  if (b) b.hidden = !anyFilter();
+}
+
+/* The KPI tiles, for both views. */
+function setKpi(id, val, cls) { const e = $(id); e.textContent = val; e.className = 'kfig' + (cls ? ' ' + cls : ''); }
+
+/* A tile with nothing to report yet says so, rather than showing a zero. */
+function blankKpis(text) {
+  ['#k1', '#k2', '#k3', '#k4'].forEach((i) => { $(i).textContent = text; $(i).className = 'kfig pending'; });
+}
+
+function render() {
+  if (solutionsMode()) { renderGroups(); return; }
+  const L = LENSES[lensOf()];
+  const data = cache[lensOf()];
+  const tbody = $('#rows');
+  $('#tbl-title').textContent = L.title;
+  $('#age-th').firstChild.textContent = L.ageLabel + ' ';
+  $('#k1-lab').textContent = L.k1;
+  buildCycleOptions();
+
+  if (!data) { tbody.innerHTML = '<tr><td colspan="5" class="loading">Loading…</td></tr>'; return; }
+
+  const vulns = data.vulns || [];
+  if (!vulns.length) {
+    tbody.innerHTML = `<tr><td colspan="5"><div class="emptystate panel">
+      <b>This sweep has never been run.</b>
+      <span class="hint">The ${esc(L.title.toLowerCase())} come from the configured Rapid7 console, which needs
+      the VPN. Nothing is cached yet, so this is empty rather than reporting that the estate is clean.
+      Connect to the VPN and use “Sweep UK console”.</span></div></td></tr>`;
+    blankKpis('no data');
+    $('#rowcount').textContent = 'no sweep cached';
+    $('#footer').innerHTML = '';
+    return;
+  }
+
+  const all = vulns.filter(matches).sort((a, b) => {
+    const key = sort.key === 'age' ? null : sort.key;
+    if (key) return cmp(a[key], b[key], sort.dir);
+    return cmp(ageOf(a), ageOf(b), sort.dir);
+  });
+  markSort($('#head-find'), sort);
+
+  /* KPIs describe what is ON SCREEN, so they move with the cycle filter. The
+     headline count from the sweep itself is reported separately in the note —
+     the table is capped at 6,000 findings server-side and must say so. */
+  const devInstances = all.reduce((s, v) => s + scopedTotal(v), 0);
+  const crit = all.filter((v) => v.severity === 'Critical').length;
+  const expl = all.filter((v) => v.exploited).length;
+  setKpi('#k1', num(all.length));
+  setKpi('#k2', num(crit), crit ? 'alert' : 'ok');
+  setKpi('#k3', num(expl), expl ? 'alert' : 'ok');
+  setKpi('#k4', num(devInstances));
+  const total = data.recent_vuln_count ?? data.aged_vuln_count ?? data.fresh_vuln_count;
+  // Two different things can put a finding on record without putting it in this
+  // table: the sweep's cap, and the UK/IE scope filter that runs after it. This
+  // used to blame the cap for both, which became wrong as soon as the caps were
+  // raised past the real totals — it then reported 21 out-of-region findings as
+  // "sweep caps at 9,440". The payload cannot tell the two apart, so the note
+  // names both rather than picking one and being confidently wrong.
+  //
+  // .knote is deliberately one line with an ellipsis, so the whole sentence does
+  // not fit and spelling it out here just truncated it mid-word. The short form
+  // goes on the tile, the full one on hover.
+  const held = total ? total - vulns.length : 0;
+  const note = $('#k1-note');
+  if (total && held > 0) {
+    note.textContent = `of ${num(total)} on record · ${num(held)} scoped or capped`;
+    note.title = `${num(vulns.length)} of ${num(total)} findings are shown. `
+      + `${num(held)} are not: either outside the UK/IE estate, which is filtered `
+      + `after the sweep, or beyond the number of findings the sweep keeps.`;
+  } else {
+    note.textContent = lensOf() === 'pt' && filters.cycle
+      ? monthName(filters.cycle) : 'all cycles in the window';
+    note.removeAttribute('title');
+  }
+
+  $('#rowcount').textContent = `${num(all.length)} of ${num(vulns.length)} findings`
+    + (filters.scope ? ` · counts narrowed to ${filters.scope === 'server' ? 'servers' : 'endpoints'}` : '');
+  syncClear();
+
+  if (!all.length) {
+    tbody.innerHTML = `<tr><td colspan="5"><div class="emptystate panel"><b>Nothing matches these filters.</b>
+      <span class="hint">Clear a filter to widen the view.</span></div></td></tr>`;
+    $('#footer').innerHTML = '';
+    return;
+  }
+
+  const rows = showAll ? all : all.slice(0, ROW_CAP);
+  tbody.innerHTML = rows.map((v) => {
+    const age = ageOf(v);
+    /* Only whether a fix EXISTS is a row-level fact worth a word; the text
+       itself is remediation detail and lives in the panel. */
+    const fix = fixFor(v);
+    const cves = cvesOf(v);
+    const open = expanded.has(v.vid);
+    const { total: pathTotal } = pathsFor(v);
+    const hosts = scopedTotal(v);
+
+    /* What the row says about its own detail, in place of the paths that used to
+       sit open here: enough to judge whether opening it is worth it. */
+    const counts = `<span class="vcount"><b>${num(hosts)}</b> asset${hosts === 1 ? '' : 's'}` +
+      (pathTotal
+        ? `<span class="sep">·</span><b>${num(pathTotal)}</b> install location${pathTotal === 1 ? '' : 's'}`
+        : '<span class="sep">·</span><span class="none">no file paths</span>') + '</span>';
+
+    return `<tr class="vrow${open ? ' open' : ''}" data-vid="${esc(v.vid)}">
+      <td>
+        <div class="vfind">
+          <button class="vcaret" aria-expanded="${open}"
+                  aria-label="${open ? 'Hide' : 'Show'} affected assets for ${esc(v.title || v.vid || 'this finding')}">&#9656;</button>
+          <div>
+            <div class="vhost">${esc(v.title || v.vid || '—')}
+              ${v.exploited ? '<span class="vflag warn">exploit</span>' : ''}
+              ${v.malware ? '<span class="vflag warn">malware kit</span>' : ''}</div>
+            <div class="vsub">${esc(v.product || '')}${cves.length ? ' · ' + esc(cves[0]) : ''}${
+              cves.length > 1 ? ` +${cves.length - 1}` : ''}<span class="sep" style="opacity:.4;margin:0 6px">·</span>${counts}${
+              fix ? '<span class="sep" style="opacity:.4;margin:0 6px">·</span><span class="vhasfix">known fix</span>' : ''}</div>
+          </div>
+        </div>
+      </td>
+      <td>${sevChip(v.severity)}</td>
+      <td class="num">${esc(fmtCvss(v.cvss))}</td>
+      <td class="num">${num(hosts)}</td>
+      <td class="num">${age == null ? '—' : `<span class="vmono${age >= 180 ? ' stale' : ''}">${num(age)}d</span>`}</td>
+    </tr>` + (open ? panelRow(v) : '');
+  }).join('');
+  $('#footer').innerHTML = capFooter(rows.length, all.length, () => { showAll = true; render(); });
+}
+
+/* ------------------------------------------------------------- solutions */
+
+/* The Solutions view: the same findings, grouped by the fix that closes them.
+
+   The grouping is the server's (/api/fix-groups on the main app, not /vmapi):
+   choosing a Windows host's update needs its release, "Windows 11 25H2", which
+   only the inventory records and the console's asset list does not. */
+
+/* KINDS, splitTitle() and linkify() are in vm.js: the Exposure drawer's
+   Solutions view draws fixes the same way. */
+
+function groupQuery() {
+  return new URLSearchParams({
+    lens: lensOf(),
+    /* Only Patch Tuesday has cycles; elsewhere a stale one would match nothing. */
+    cycle: lensOf() === 'pt' ? filters.cycle : '',
+    sev: filters.sev, flag: filters.flag, scope: filters.scope, q: filters.q,
+  }).toString();
+}
+
+const currentGroups = () => (groupCache.get(groupQuery()) || {}).groups || [];
+
+function sortedGroups(data) {
+  return [...(data.groups || [])].sort((a, b) => cmp(a[solSort.key], b[solSort.key], solSort.dir));
+}
+
+/* Everything the view changes that render() does not redraw. */
+function syncMode() {
+  const sol = solutionsMode();
+  $('#head-find').hidden = sol;
+  $('#head-sol').hidden = !sol;
+  /* Every group is a fix, so "only with a known fix" has nothing to narrow. */
+  $('#fixonly-label').hidden = sol;
+  /* The Solutions view's export asks what to export (askGroupExport). */
+  $('#csv').textContent = sol ? 'Export…' : 'Export CSV';
+  $$('[data-sol]').forEach((el) => {
+    el.dataset.find ??= el.textContent;
+    el.textContent = sol ? el.dataset.sol : el.dataset.find;
+  });
+  /* The search still matches findings; what comes back is the fixes for them. */
+  const q = $('#q');
+  q.dataset.find ??= q.placeholder;
+  q.placeholder = sol ? 'Search product or CVE…' : q.dataset.find;
+  setBusy(false);
+}
+
+/* While a new filter's fixes are on their way the old ones stay up, dimmed,
+   rather than the table and tiles blanking to "Loading…" on every click. */
+function setBusy(on) {
+  if (on) $('#tbl').setAttribute('aria-busy', 'true'); else $('#tbl').removeAttribute('aria-busy');
+  $('.kpis').classList.toggle('busy', on);
+}
+
+async function fetchGroups(qs) {
+  const mine = ++groupSeq;
+  groupWanted = qs;
+  try {
+    const r = await fetch('/api/fix-groups?' + qs, { headers: { 'X-Requested-With': 'fetch' } });
+    if (!r.ok) {
+      let detail = '';
+      try { detail = (await r.json()).detail || ''; } catch { /* not JSON */ }
+      throw new Error(detail || `/api/fix-groups → ${r.status}`);
+    }
+    groupCache.set(qs, await r.json());
+  } catch (e) {
+    if (mine !== groupSeq) return;      // a newer request owns the screen now
+    groupWanted = '';
+    toast('Could not load fixes', e.message, 'err');
+    if (solutionsMode()) {
+      setBusy(false);
+      blankKpis('—');
+      $('#rowcount').textContent = '—';
+      $('#footer').innerHTML = '';
+      $('#rows').innerHTML = `<tr><td colspan="5"><div class="failstate panel"><b>Could not load the fixes.</b>
+        <span class="hint">${esc(e.message)}</span></div></td></tr>`;
+    }
+    return;
+  }
+  /* A slow answer to an old filter is kept for next time but never drawn: the
+     screen follows the newest request, whichever order they come back in. */
+  if (mine !== groupSeq) return;
+  groupWanted = '';
+  if (solutionsMode()) render();
+}
+
+/* One letter at a time would be one request each; wait for a pause. */
+function renderGroupsSoon() {
+  clearTimeout(groupTimer);
+  groupTimer = setTimeout(render, 300);
+}
+
+function renderGroups() {
+  const L = LENSES[lensOf()];
+  const tbody = $('#rows');
+  const note = $('#k1-note');
+  const empty = (html) => `<tr><td colspan="5"><div class="emptystate panel">${html}</div></td></tr>`;
+  $('#tbl-title').textContent = L.solTitle;
+  $('#k1-lab').textContent = 'Fixes';
+  buildCycleOptions();
+  markSort($('#head-sol'), solSort);
+  syncClear();
+
+  const qs = groupQuery();
+  const data = groupCache.get(qs);
+  if (!data) {
+    /* A new filter's answer takes about a second. Fixes already on screen stay
+       there, dimmed, until it lands; only a first load has nothing to show. */
+    if ($('#rows tr[data-gkey]')) {
+      setBusy(true);
+      $('#rowcount').textContent = 'updating…';
+    } else {
+      tbody.innerHTML = '<tr><td colspan="5" class="loading">Grouping findings by fix…</td></tr>';
+      blankKpis('—');
+      note.textContent = '—';
+      note.removeAttribute('title');
+      $('#rowcount').textContent = '—';
+      $('#footer').innerHTML = '';
+    }
+    if (groupWanted !== qs) fetchGroups(qs);
+    return;
+  }
+  setBusy(false);
+  note.removeAttribute('title');
+
+  /* Without either, an empty list would read as an estate with nothing to fix. */
+  if (!data.has_solutions || !data.fetched_at) {
+    tbody.innerHTML = empty(data.has_solutions
+      ? `<b>This sweep has never been run.</b>
+         <span class="hint">Connect to the VPN and use “Sweep UK console”.</span>`
+      : `<b>Fix resolution has not run yet — run it on the Collection page (Fix resolution step).</b>
+         <span class="hint">Until it has, no finding has a fix to group by, so this is empty rather
+         than reporting that nothing needs doing.</span>`);
+    blankKpis('no data');
+    note.textContent = '—';
+    $('#rowcount').textContent = 'no fixes resolved';
+    $('#footer').innerHTML = '';
+    return;
+  }
+
+  /* Distinct findings, from the server: one that needs a different fix on
+     different hosts sits in several groups, so summing the rows would count it
+     twice. These mean what the Findings view's tiles mean. */
+  const groups = sortedGroups(data);
+  const crit = data.critical_findings;
+  const expl = data.exploited_findings;
+  setKpi('#k1', num(groups.length));
+  setKpi('#k2', num(crit), crit ? 'alert' : 'ok');
+  setKpi('#k3', num(expl), expl ? 'alert' : 'ok');
+  setKpi('#k4', num(data.instances));
+  note.textContent = `close ${num(data.findings)} finding${data.findings === 1 ? '' : 's'}`;
+  $('#rowcount').textContent = `${num(groups.length)} fix${groups.length === 1 ? '' : 'es'}`
+    + (filters.scope ? ` · counts narrowed to ${filters.scope === 'server' ? 'servers' : 'endpoints'}` : '');
+
+  if (!groups.length) {
+    tbody.innerHTML = empty(`<b>Nothing matches these filters.</b>
+      <span class="hint">Clear a filter to widen the view.</span>`);
+    $('#footer').innerHTML = '';
+    return;
+  }
+
+  const rows = showAll ? groups : groups.slice(0, ROW_CAP);
+  tbody.innerHTML = rows.map(groupRow).join('');
+  $('#footer').innerHTML = groupNotes(data, groups)
+    + capFooter(rows.length, groups.length, () => { showAll = true; render(); });
+}
+
+/* A row answers three things at a glance: what to do (the title), the risk it
+   removes (critical, exploited) and its reach (hosts). The rest is one quiet
+   line or waits in the panel. */
+function groupRow(g) {
+  const open = expandedGroups.has(g.key);
+  const [kind, tint] = KINDS[g.kind] || [g.kind];
+  const { lead, rest } = splitTitle(g);
+  /* The kind leads the sub-line, so it sits in the same place on every row and
+     reads down the page like a column. Package names moved to the panel: the
+     first four alphabetically ("acl, acl-debuginfo, ...") told nobody anything. */
+  const sub = [];
+  if (g.target_version) sub.push(`Upgrade to at least <b>${esc(g.target_version)}</b>`);
+  sub.push(`${num(g.cve_count)} CVE${g.cve_count === 1 ? '' : 's'}`);
+  /* A zero is a real answer but not news, so it steps back; an exploited count
+     is the news. */
+  const cell = (v, hot) => `<td class="num${v ? (hot ? ' hot' : '') : ' zero'}">${num(v)}</td>`;
+  const name = g.title.length > 80 ? g.title.slice(0, 77) + '…' : g.title;
+
+  return `<tr class="vrow vgrow${open ? ' open' : ''}" data-gkey="${esc(g.key)}">
+    <td>
+      <div class="vfind">
+        <button class="vcaret" aria-expanded="${open}"
+                aria-label="${open ? 'Hide' : 'Show'} details for ${esc(name)}">&#9656;</button>
+        <div>
+          <div class="vhost vfix-title"${g.title.length > 120 ? ` title="${esc(g.title)}"` : ''}>${
+            lead ? `<span class="vlead">${esc(lead)}</span> ` : ''}${esc(rest)}</div>
+          <div class="vsub"><span class="vflag${tint ? ' ' + tint : ''}">${esc(kind)}</span> ${
+            sub.join('<span class="sep">·</span>')}</div>
+        </div>
+      </div>
+    </td>
+    ${cell(g.findings)}
+    ${cell(g.critical)}
+    ${cell(g.exploited, true)}
+    <td class="num${g.hosts ? '' : ' zero'}"${g.hosts_is_floor
+      ? ` title="At least ${num(g.hosts)}: the sweep names up to 1,000 hosts per finding"` : ''}>${
+      g.hosts_is_floor ? '<span class="vfloor">≥</span>' : ''}${num(g.hosts)}</td>
+  </tr>` + (open ? groupPanel(g) : '');
+}
+
+/* What to do, first: the choice spelled out, Rapid7's steps with the vendor's
+   link live, the version to reach. */
+function howToApply(g) {
+  const { options } = splitTitle(g);
+  const parts = [];
+  if (options.length > 1) {
+    parts.push(`<div>${g.kind === 'each'
+      ? 'These hosts run more than one of these versions, and each needs its own upgrade:'
+      : 'Which one applies depends on the version installed on each host:'}</div>
+      <ul class="vfix-opts">${options.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>`);
+  }
+  if (g.steps) parts.push(`<div class="vfix-steps">${linkify(g.steps)}</div>`);
+  if (g.target_version) {
+    parts.push(`<div>Upgrade to at least <b>${esc(g.target_version)}</b>, the lowest release that
+      fixes every CVE here.</div>`);
+  }
+  return parts.length ? `<section class="dsec"><h4>How to apply</h4><div class="vr-fix">${parts.join('')}</div></section>` : '';
+}
+
+/* One list at a time behind tabs, as a finding's panel does with assets and
+   locations. Hosts, CVEs and findings stacked made an 800px panel inside a
+   500px table, three scrollbars deep. Hosts first: they are the job. */
+const GTABS = [['hosts', 'Hosts'], ['packages', 'Packages'], ['findings', 'Findings'], ['cves', 'CVEs']];
+
+function groupPanel(g) {
+  const key = esc(g.key);
+  const tab = groupTab.get(g.key) || 'hosts';
+  const count = {
+    hosts: `${g.hosts_is_floor ? '≥ ' : ''}${num(g.hosts)}`,
+    packages: num(g.packages.length),
+    findings: num(g.findings),
+    cves: num(g.cve_count),
+  };
+  const size = { hosts: g.host_list.length, packages: g.packages.length,
+                 findings: g.sample_findings.length, cves: g.cves.length }[tab];
+  const noun = { hosts: 'hosts', packages: 'packages', findings: 'findings', cves: 'CVEs' }[tab];
+  const shown = GTABS.filter(([id]) => (id !== 'cves' || g.cve_count) && (id !== 'packages' || g.packages.length));
+
+  /* The tabs and the list in one box under How to apply; the filter and the
+     export on their own line, so neither wraps under the tabs. */
+  const tools = [
+    size > 8 ? `<span class="vasset-filter"><input type="search" data-gq="${key}" value="${esc(groupQ.get(g.key) || '')}"
+      placeholder="Filter ${noun}…" aria-label="Filter this fix's ${noun}"></span>` : '',
+    tab === 'hosts' && g.host_list.length ? `<button class="btn" data-gcsv="${key}"
+      title="The hosts this fix applies to, as they are filtered here">Export hosts (CSV)</button>` : '',
+  ].join('');
+  return `<tr class="vdetail" data-gdetail="${key}"><td colspan="5">
+    <div class="vpanel vgpanel">
+      ${howToApply(g)}
+      <section class="dsec">
+      <div class="vpanel-bar">
+        ${shown.map(([id, label]) =>
+          `<button class="btn" data-gtab="${id}" aria-pressed="${tab === id}">${label} · ${count[id]}</button>`).join('')}
+      </div>
+      ${tools ? `<div class="nx-ptools">${tools}</div>` : ''}
+      <div data-glist>${groupList(g, tab)}</div>
+      </section>
+    </div>
+  </td></tr>`;
+}
+
+/* The open tab's list, filtered by the panel's box. Redrawn alone as the box is
+   typed in, so the input keeps its focus. */
+function groupList(g, tab) {
+  const q = (groupQ.get(g.key) || '').toLowerCase();
+  const hit = (...xs) => !q || xs.some((x) => String(x || '').toLowerCase().includes(q));
+  const none = (what) => `<div class="vgrid-none">No ${what} matches “${esc(q)}”.</div>`;
+
+  if (tab === 'findings') {
+    const list = g.sample_findings.filter((f) => hit(f.title, f.vid));
+    return `${g.findings > g.sample_findings.length ? `<div class="vpanel-note">A sample:
+        ${num(g.sample_findings.length)} of the ${num(g.findings)} findings this fix closes.</div>` : ''}
+      <div class="vasset-scroll"><table class="va">
+        <thead><tr><th>Finding</th><th style="width:132px">Rapid7 severity</th><th style="width:64px;text-align:right">CVSS</th></tr></thead>
+        <tbody>${list.map((f) => `<tr>
+          <td>${esc(f.title || f.vid || '—')}${f.exploited ? ' <span class="vflag warn">exploit</span>' : ''}</td>
+          <td>${sevChip(f.severity)}</td>
+          <td class="va-n">${esc(fmtCvss(f.cvss))}</td>
+        </tr>`).join('') || `<tr><td colspan="3" class="va-nopath">No finding matches “${esc(q)}”.</td></tr>`}</tbody>
+      </table></div>`;
+  }
+  if (tab === 'packages') {
+    /* The server keeps the first 30 names; at 30 the list may be cut short. */
+    const list = g.packages.filter((x) => hit(x));
+    return `${g.packages.length >= 30 ? `<div class="vpanel-note">The first 30 alphabetically;
+        there may be more.</div>` : ''}
+      <div class="vasset-scroll">${list.length
+        ? `<div class="vgrid vgrid-pk">${list.map((x) => `<span title="${esc(x)}">${esc(x)}</span>`).join('')}</div>`
+        : none('package')}</div>`;
+  }
+  if (tab === 'cves') {
+    const list = g.cves.filter((c) => hit(c));
+    return `${g.cve_count > g.cves.length ? `<div class="vpanel-note">The first
+        ${num(g.cves.length)} of ${num(g.cve_count)} CVEs, by ID.</div>` : ''}
+      <div class="vasset-scroll">${list.length
+        /* Each opens the top bar's CVE lookup ("is Rapid7 reporting it, and
+           where?") through the #cve= link every page answers. */
+        ? `<div class="vgrid vgrid-cve">${list.map((c) => `<a href="#cve=${encodeURIComponent(c)}"
+            title="Open ${esc(c)} in the CVE lookup">${esc(c)}</a>`).join('')}</div>`
+        : none('CVE')}</div>`;
+  }
+  /* Host names are short: one per table row left most of a 1,300px panel empty
+     and showed six of 136. A grid shows them forty at a time. */
+  const list = g.host_list.filter((h) => hit(h));
+  return `${g.hosts_is_floor ? `<div class="vpanel-note"><b>At least ${num(g.hosts)}.</b> The sweep
+      names up to 1,000 hosts per finding, so any beyond that are not listed here.</div>` : ''}
+    <div class="vasset-scroll">${!g.host_list.length
+      ? '<div class="vgrid-none">The sweep stored no hosts for these findings.</div>'
+      : list.length ? `<div class="vgrid">${list.map((h) => `<span title="${esc(h)}">${esc(h)}</span>`).join('')}</div>`
+        : none('host')}</div>`;
+}
+
+/* Swap one open panel in place: a tab change must not redraw 188 rows or move
+   the scroll. */
+function redrawGroupPanel(key, focusSel) {
+  const g = currentGroups().find((x) => x.key === key);
+  const old = $(`.vdetail[data-gdetail="${CSS.escape(key)}"]`);
+  if (!g || !old) return;
+  const t = document.createElement('tbody');
+  t.innerHTML = groupPanel(g);
+  old.replaceWith(t.firstElementChild);
+  if (focusSel) $(`.vdetail[data-gdetail="${CSS.escape(key)}"] ${focusSel}`)?.focus();
+}
+
+/* Said once, under the table, and only when it applies. One fact per line. */
+function groupNotes(data, groups) {
+  const bits = [];
+  const amb = data.ambiguous_findings;
+  if (amb > 0) {
+    bits.push(`<b>${num(amb)}</b> finding${amb === 1 ? '' : 's'} could need one of several fixes,
+      depending on the version installed. The rows marked “Depends on version” list the choices.`);
+  }
+  if (groups.some((g) => g.hosts_is_floor)) {
+    bits.push('<b>≥</b> means at least: the sweep names up to 1,000 hosts per finding, so the true count can be higher.');
+  }
+  return bits.length ? `<div class="vnote vgnote">${bits.map((b) => `<div>${b}</div>`).join('')}</div>` : '';
+}
+
+/* One row per host the fix applies to, filtered as the panel is. Every row says
+   which fix it is, so the file still reads on its own once it is mailed on. */
+function exportGroupHostsCSV(key) {
+  const g = currentGroups().find((x) => x.key === key);
+  if (!g) return;
+  const q = (groupQ.get(key) || '').toLowerCase();
+  const safe = String(key).replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 60);
+  downloadCSV(`rapid7-fix-${safe}-hosts.csv`, ['fix', 'kind', 'host', 'target_version'],
+    g.host_list.filter((h) => !q || h.toLowerCase().includes(q))
+      .map((h) => [g.title, g.kind, h, g.target_version || '']));
+}
+
+/* ------------------------------------------------- exporting the fixes
+
+   "Export…" in the Solutions view asks two things: the summary
+   CSV (one row per fix, as before) or an Excel workbook with one sheet per fix
+   listing its hosts, IPs, type and OS; and which hosts -- all, endpoints or
+   servers. It starts on the page's own estate filter and keeps the page's
+   view, cycle, severity, flag and search, so the file is what is on screen.
+
+   The hosts per fix come from /api/fix-groups with the chosen scope, the same
+   call the table makes: the counts in the file match the page's. */
+
+const SCOPE_WORD = { '': 'All hosts', endpoint: 'Endpoints', server: 'Servers' };
+/* The export's own severity and exploit choices (e.g. export only severe
+   solutions). They start at the page's filters and change only
+   the file. A fix is listed when it closes at least one finding that passes,
+   and its counts are of those findings alone: the API filters the findings
+   before it groups them. */
+const SEV_CHOICES = [['', 'All'], ['Critical', 'Critical'], ['Severe', 'Severe'],
+  ['Critical,Severe', 'Critical + severe'], ['Moderate', 'Moderate']];
+const SEV_WORD = { Critical: 'Critical only', Severe: 'Severe only', 'Critical,Severe': 'Critical + severe',
+  Moderate: 'Moderate only' };
+const FLAG_CHOICES = [['', 'Any'], ['exploited', 'With a public exploit'], ['malware', 'With a malware kit']];
+const FLAG_WORD = { exploited: 'with a public exploit', malware: 'with a malware kit' };
+
+function askGroupExport() {
+  const opt = (name, value, label, on, note) => `<label><input type="radio" name="${name}" value="${value}"${on ? ' checked' : ''}>
+    <span>${esc(label)}${note ? `<span class="dim"> · ${esc(note)}</span>` : ''}</span></label>`;
+  openDrawer(`
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+      <span class="tile-note">Export fixes</span>
+      <button class="dclose" id="dclose">Close</button>
+    </div>
+    <h3>${esc(LENSES[lensOf()].solTitle)}</h3>
+    <div class="dsec" style="border-top:0;padding-top:6px">
+      <h4>What to export</h4>
+      <div class="seclist">
+        ${opt('xfmt', 'csv', 'Summary: one row per fix', true, 'CSV')}
+        ${opt('xfmt', 'xlsx', 'Assets per fix: one sheet each, with hosts and IPs', false, 'Excel')}
+      </div>
+      <h4 style="margin-top:14px">Hosts</h4>
+      <div class="seclist">
+        ${opt('xscope', '', 'All', !filters.scope)}
+        ${opt('xscope', 'endpoint', 'Endpoints', filters.scope === 'endpoint')}
+        ${opt('xscope', 'server', 'Servers', filters.scope === 'server')}
+      </div>
+      <h4 style="margin-top:14px">Rapid7 severity</h4>
+      <div class="seclist">
+        ${SEV_CHOICES.map(([v, l]) => opt('xsev', v, l, (filters.sev || '') === v)).join('')}
+      </div>
+      <h4 style="margin-top:14px">Only</h4>
+      <div class="seclist">
+        ${FLAG_CHOICES.map(([v, l]) => opt('xflag', v, l, (filters.flag || '') === v)).join('')}
+      </div>
+      <p class="vpanel-note" style="margin-top:12px">Uses the page’s current view, cycle and search. A fix is listed when it closes at least one finding of the chosen severity and kind, and its counts are of those findings only. Hosts with no OS on record count only under All.</p>
+      <div style="display:flex;gap:8px;margin-top:16px">
+        <button class="btn btn-primary" id="xgo">Export</button>
+        <button class="btn" id="xcancel">Cancel</button>
+      </div>
+    </div>`);
+  $('#xcancel').addEventListener('click', closeDrawer);
+  $('#xgo').addEventListener('click', async (e) => {
+    const fmt = ($('input[name="xfmt"]:checked') || {}).value || 'csv';
+    const pick = {
+      scope: ($('input[name="xscope"]:checked') || {}).value || '',
+      sev: ($('input[name="xsev"]:checked') || {}).value || '',
+      flag: ($('input[name="xflag"]:checked') || {}).value || '',
+    };
+    const btn = e.currentTarget;
+    btn.disabled = true; btn.textContent = 'Preparing…';
+    try {
+      const data = await groupsFor(pick);
+      if (fmt === 'xlsx') await exportGroupsWorkbook(data, pick);
+      else exportGroupsCSV(data, pick);
+      closeDrawer();
+    } catch (err) {
+      toast('Export failed', err.message, 'err');
+      btn.disabled = false; btn.textContent = 'Export';
+    }
+  });
+}
+
+/* The fixes for the page's filters with the export's own hosts, severity and
+   exploit choices swapped in: from the cache when the table already asked for
+   them, else one request of the export's own (it does not touch the screen's
+   request order). */
+async function groupsFor(pick) {
+  const qs = new URLSearchParams(groupQuery());
+  qs.set('scope', pick.scope);
+  qs.set('sev', pick.sev);
+  qs.set('flag', pick.flag);
+  const key = qs.toString();
+  if (groupCache.has(key)) return groupCache.get(key);
+  const r = await fetch('/api/fix-groups?' + key, { headers: { 'X-Requested-With': 'fetch' } });
+  if (!r.ok) {
+    let detail = '';
+    try { detail = (await r.json()).detail || ''; } catch { /* not JSON */ }
+    throw new Error(detail || `/api/fix-groups → ${r.status}`);
+  }
+  const data = await r.json();
+  groupCache.set(key, data);
+  return data;
+}
+
+/* "rapid7-pt-2026-11-servers-severe": what the file holds, in its name. */
+function exportStem(pick) {
+  const cyc = lensOf() === 'pt' && filters.cycle ? `-${filters.cycle}` : '';
+  const sev = pick.sev ? `-${pick.sev.toLowerCase().replace(',', '-')}` : '';
+  const flag = pick.flag ? `-${pick.flag}` : '';
+  return `rapid7-${lensOf()}${cyc}-${pick.scope || 'all'}${sev}${flag}`.replace(/[^A-Za-z0-9._-]+/g, '-');
+}
+
+/* The page's filters in words, for the top of the workbook. */
+function filterWords(pick) {
+  return [
+    LENSES[lensOf()].title + (lensOf() === 'pt' && filters.cycle ? ` ${filters.cycle}` : ''),
+    SCOPE_WORD[pick.scope || ''],
+    pick.sev ? (SEV_WORD[pick.sev] || `${pick.sev} only`) : '',
+    pick.flag ? (FLAG_WORD[pick.flag] || pick.flag) : '',
+    filters.q ? `search “${filters.q}”` : '',
+  ].filter(Boolean).join(' · ');
+}
+
+/* A fix's title cut to fit a sheet tab (31 characters, numbered in front):
+   "2026-11 Cumulative Update for Microsoft Windows 11, version 25H2 (KB5135385)"
+   -> "003 CU Win11 25H2 KB5135385". The full title is the sheet's first line and
+   is on the Index; the tab only has to be told apart and found. */
+function fixSheetName(i, title, digits) {
+  let t = String(title || '')
+    .replace(/^(One of these, depending on the installed version|Needed for each installed version):\s*/i, '')
+    .split(';')[0]
+    .replace(/^\d{4}-\d{2}\s+/, '')
+    .replace(/Cumulative Update for /gi, 'CU ')
+    .replace(/Security Update for /gi, 'SU ')
+    .replace(/^Apply update /i, '')
+    .replace(/\bMicrosoft /gi, '')
+    .replace(/\.NET Framework/gi, '.NET Fw')
+    .replace(/Windows Server /gi, 'WS')
+    .replace(/Windows (\d)/gi, 'Win$1')
+    .replace(/, version /gi, ' ')
+    .replace(/Red Hat Enterprise Linux/gi, 'RHEL')
+    .replace(/: install the package updates/i, ' packages')
+    .replace(/^Upgrade to the latest version of (.+)$/i, '$1 latest')
+    .replace(/^(?:Upgrade|Update)(?: your)? (.+?) to the latest(?: available)? version.*$/i, '$1 latest')
+    .replace(/ to later$/i, '+')
+    .replace(/^(?:Upgrade|Update|Install) (?:to )?/i, '')
+    .replace(/\bfor x64-based Systems\b/gi, '')
+    .replace(/[()]/g, ' ');
+  t = t.replace(/\s+/g, ' ').trim();
+  const num = String(i).padStart(digits, '0');
+  return `${num} ${t}`.slice(0, 31).replace(/[\s,.;:-]+$/, '');
+}
+
+const KIND_WORD = (k) => (KINDS[k] || [k || ''])[0];
+
+async function exportGroupsWorkbook(data, pick) {
+  const groups = sortedGroups(data);
+  if (!groups.length) { toast('Nothing to export', 'No fixes match the current filters.', 'err'); return; }
+  const ips = assetIPs || await loadAssetIPs();
+  const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+  const ipFor = (h) => (IPV4.test(String(h).trim()) ? String(h).trim() : ips.get(shortName(h)) || '');
+  const TYPE = { server: 'Server', endpoint: 'Endpoint', other: 'Other', unknown: 'Unknown' };
+  const now = new Date().toISOString();
+  const stamp = `${now.slice(0, 10)} ${now.slice(11, 16)} UTC`;
+  const scopeText = filterWords(pick);
+  const taken = new Set(['index']);
+  const digits = Math.max(3, String(groups.length).length);
+
+  let rowsOut = 0, noIp = 0;
+  const sheets = groups.map((g, i) => {
+    const name = xlsxSheetName(fixSheetName(i + 1, g.title, digits), taken);
+    const hosts = [...g.host_list].sort((a, b) => String(a).localeCompare(String(b)));
+    const rows = hosts.map((h) => {
+      const ip = ipFor(h);
+      if (!ip) noIp += 1;
+      return [h, ip, TYPE[hostKind(h, assetOS)] || '', (assetOS && assetOS.get(shortName(h))) || ''];
+    });
+    rowsOut += rows.length;
+    const count = `${g.hosts_is_floor ? 'at least ' : ''}${num(g.hosts)} host${g.hosts === 1 ? '' : 's'}`;
+    return {
+      name, freeze: 4, filter: 3, cols: [34, 16, 11, 44],
+      rows: [
+        [{ v: g.title, s: 'title' }],
+        [{ v: [g.target_version ? `Target: ${g.target_version}` : '', count, KIND_WORD(g.kind),
+          `${num(g.cve_count)} CVE${g.cve_count === 1 ? '' : 's'}`, scopeText, `exported ${stamp}`]
+          .filter(Boolean).join(' · '), s: 'note' }],
+        [{ v: '← Index', s: 'link' }],
+        ['Host', 'IP', 'Type', 'OS'].map((h) => ({ v: h, s: 'head' })),
+        ...rows,
+      ],
+      links: [{ r: 2, c: 0, sheet: 'Index' }],
+      _g: g,
+    };
+  });
+
+  const index = {
+    name: 'Index', selected: true, freeze: 4, filter: 3,
+    cols: [6, 32, 70, 22, 22, 9, 9, 10, 8],
+    rows: [
+      [{ v: `${LENSES[lensOf()].solTitle} · assets per fix`, s: 'title' }],
+      [{ v: `${scopeText} · ${num(groups.length)} fixes · ${num(rowsOut)} host rows`
+        + `${noIp ? ` · ${num(noIp)} without an IP on record in Rapid7` : ''} · exported ${stamp}`, s: 'note' }],
+      [{ v: 'Click a sheet name to open it. Each sheet lists the hosts the fix applies to, with the IP, type and OS Rapid7 holds for them.', s: 'note' }],
+      ['#', 'Sheet', 'Fix', 'Kind', 'Target version', 'Hosts', 'Critical', 'Public exploit', 'CVEs']
+        .map((h) => ({ v: h, s: 'head' })),
+      ...sheets.map((sh, i) => [i + 1, { v: sh.name, s: 'link' }, sh._g.title, KIND_WORD(sh._g.kind),
+        sh._g.target_version || '', sh._g.hosts, sh._g.critical, sh._g.exploited, sh._g.cve_count]),
+    ],
+    links: sheets.map((sh, i) => ({ r: 4 + i, c: 1, sheet: sh.name })),
+  };
+  sheets.forEach((sh) => { delete sh._g; });
+  downloadBlob(`${exportStem(pick)}-assets-per-fix.xlsx`, xlsxBlob([index, ...sheets]));
+}
+
+/* One row per fix, as the page lists them. */
+function exportGroupsCSV(data, pick) {
+  downloadCSV(`${exportStem(pick)}-fixes.csv`,
+    ['fix', 'kind', 'target_version', 'findings', 'critical', 'exploited', 'cve_count', 'hosts',
+     'hosts_is_floor', 'instances'],
+    sortedGroups(data).map((g) => [g.title, g.kind, g.target_version || '', g.findings, g.critical,
+      g.exploited, g.cve_count, g.hosts, g.hosts_is_floor ? 'yes' : '', g.instances]));
+}
+
+/* ---------------------------------------------------------------- loading */
+
+async function loadLens(which) {
+  if (cache[which]) { render(); return; }
+  /* The fixes are their own request: do not hold them for the sweep. */
+  if (solutionsMode()) render();
+  else $('#rows').innerHTML = '<tr><td colspan="5" class="loading">Loading…</td></tr>';
+  try {
+    /* compact=1: the device lists come back dictionary-encoded -- about a
+       quarter of the bytes, and much less to parse -- and decodeSweep() turns
+       them back into the shape everything below expects. See vm.js. */
+    cache[which] = decodeSweep(await vmGet(LENSES[which].path + '?compact=1'));
+  } catch (e) {
+    cache[which] = { vulns: [] };
+    toast('Could not load sweep', e.message, 'err');
+  }
+  info.setFresh(cache[which].fetched_at,
+    { source: LENSES[which].title.toLowerCase(), manual: true });
+  render();
+}
+
+/* Solutions are a separate (also VPN-gated) resolve. They ENRICH the table with
+   remediation text; the table is useful without them, so a missing or failed
+   solutions cache never blocks a render. */
+async function loadSolutions() {
+  try {
+    solutions = await vmGet('/api/solutions');
+    if (Object.keys(solutions.rollups || {}).length) render();
+  } catch { /* enrichment only */ }
+}
+
+/* One finding, one row per affected asset.
+
+   Deliberately always the BY-ASSET record, whichever way the panel is currently
+   listing itself: the distinct-locations view is a sample of up to eight paths,
+   and a spreadsheet of eight rows with no note attached would read as the whole
+   answer once it left this page. The asset rows are the complete record of what
+   the sweep stored.
+
+   Every row repeats the finding and both totals, so the file still says what it
+   is when it is opened on its own, mailed to someone, or pasted under another
+   finding's export. `assets_stored_here` against `assets_affected_total` is how
+   a reader sees that the console capped the device list. */
+/* Addresses for the export, from the Rapid7 asset list (the estate sweep's).
+
+   Loaded once, lazily, and shared by every finding's export. It is a cached
+   read like the rest of this page -- no VPN -- so the only reason it would be
+   missing is a failed fetch, and in that case the export still runs with the
+   ip column blank rather than refusing to produce a file. */
+function loadAssetIPs() {
+  if (assetIPsPromise) return assetIPsPromise;
+  assetIPsPromise = vmGet('/api/rapid7-assets').then((r) => {
+    const m = new Map();
+    const os = new Map();
+    for (const a of r.assets || []) {
+      const k = shortName(a.host_name);
+      if (!k) continue;
+      /* First writer wins: duplicates are the same box seen twice, and the
+         later record is not more authoritative than the earlier one. */
+      if (a.ip && !m.has(k)) m.set(k, a.ip);
+      if (a.os && !os.has(k)) os.set(k, a.os);
+    }
+    assetIPs = m;
+    assetOS = os;
+    /* The scope buttons are inert until this lands, so redraw once it does
+       rather than leaving a filter that silently matches nothing. */
+    if (filters.scope) render();
+    return m;
+  }).catch(() => { assetIPs = new Map(); assetOS = new Map(); return assetIPs; });
+  return assetIPsPromise;
+}
+
+async function exportFindingCSV(vid) {
+  const v = (cache[lensOf()] || {}).vulns?.find((x) => x.vid === vid);
+  if (!v) return;
+  const ips = assetIPs || await loadAssetIPs();
+  /* Some console records carry a bare address where the host name should be --
+     nothing resolved the machine to a name. That row's address is not a guess,
+     it is sitting in the host field, so use it rather than exporting a blank
+     beside a host column that already shows one. */
+  const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+  const ipFor = (host) => {
+    const h = String(host || '').trim();
+    if (IPV4.test(h)) return h;
+    return ips.get(shortName(h)) || '';
+  };
+  const { devices, stored, total } = assetsFor(v);
+  const q = (panelQ.get(vid) || '').toLowerCase();
+  const rows = devices.filter((d) => !q
+    || String(d.host || '').toLowerCase().includes(q)
+    || String(d.path || '').toLowerCase().includes(q));
+  const cves = cvesOf(v).join(' ');
+  const safe = String(vid).replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 60);
+
+  downloadCSV(`rapid7-${safe}-assets.csv`,
+    ['vid', 'finding', 'product', 'cve', 'severity', 'cvss',
+     'host', 'ip', 'install_path', 'open_days', 'first_seen',
+     'assets_in_file', 'assets_stored_here', 'assets_affected_total'],
+    rows.map((d) => [v.vid, v.title, v.product, cves, v.severity, v.cvss,
+      d.host, ipFor(d.host), d.path || '', d.age_days ?? '', d.since || '',
+      rows.length, stored, total]));
+}
+
+function exportCSV() {
+  const data = cache[lensOf()] || { vulns: [] };
+  const rows = (data.vulns || []).filter(matches);
+  downloadCSV(`rapid7-${lensOf()}-uk.csv`,
+    ['finding', 'product', 'cve', 'severity', 'cvss', 'hosts', 'age_days', 'exploited', 'malware_kit', 'known_fix'],
+    rows.map((v) => [v.title, v.product, cvesOf(v).join(' '),
+      v.severity, v.cvss, scopedTotal(v), ageOf(v), v.exploited ? 'yes' : '', v.malware ? 'yes' : '',
+      fixFor(v) || '']));
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  startClock();
+  sortable($('#head-find'), sort, render);
+  sortable($('#head-sol'), solSort, render);
+  view.apply({ q: '#q', fixonly: '#fixonly' });
+  $('#qclear').hidden = !filters.q;
+
+  /* Put the restored filters back on the BUTTONS too. view.apply() only covers
+     inputs it is given a selector for, so the toggle groups used to come back
+     from sessionStorage filtering the table while the bar still showed "All"
+     and "Any" as the pressed ones -- the view saying one thing and the controls
+     another. The lens group had the same fault: the markup hardcodes Patch
+     Tuesday as pressed, so returning on the Old vulns lens highlighted the wrong
+     tab. */
+  const pressGroup = (f, val) =>
+    $$(`[data-f="${f}"]`).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === val)));
+  pressGroup('lens', filters.lens);
+  pressGroup('mode', filters.mode);
+  pressGroup('sev', filters.sev);
+  pressGroup('flag', filters.flag);
+  pressGroup('scope', filters.scope);
+  syncMode();
+  syncClear();
+
+  /* The label stays short so the top bar fits on one line at 1280 and 1440;
+     which sweep it runs is on hover. */
+  $('#refresh').title = `Sweeps the UK console for the ${LENSES[lensOf()].title.toLowerCase()} (needs the VPN)`;
+
+  $$('[data-f="lens"]').forEach((b) => b.addEventListener('click', () => {
+    $$('[data-f="lens"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    showAll = false;
+    $('#refresh').title = `Sweeps the UK console for the ${LENSES[b.dataset.v].title.toLowerCase()} (needs the VPN)`;
+    /* The cycle filter only means something for Patch Tuesday. Reset it rather
+       than carrying a hidden filter across lenses. */
+    const next = b.dataset.v;
+    view.set(next === 'pt' ? { lens: next } : { lens: next, cycle: '' });
+    if (next !== 'pt') $('#cycle').value = '';
+    loadLens(next);
+  }));
+  $$('[data-f="mode"]').forEach((b) => b.addEventListener('click', () => {
+    $$('[data-f="mode"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    view.set({ mode: b.dataset.v }); showAll = false; syncMode(); render();
+  }));
+  $$('[data-f="sev"]').forEach((b) => b.addEventListener('click', () => {
+    $$('[data-f="sev"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    view.set({ sev: b.dataset.v }); showAll = false; render();
+  }));
+  $$('[data-f="scope"]').forEach((b) => b.addEventListener('click', () => {
+    $$('[data-f="scope"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    view.set({ scope: b.dataset.v }); showAll = false;
+    /* The classification needs the asset OS map; ask for it now if the page has
+       not already, and render either way so the click is never a dead press. */
+    if (b.dataset.v && !assetOS) loadAssetIPs().then(render);
+    render();
+  }));
+  $$('[data-f="flag"]').forEach((b) => b.addEventListener('click', () => {
+    $$('[data-f="flag"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    view.set({ flag: b.dataset.v }); showAll = false; render();
+  }));
+  $('#cycle').addEventListener('change', (e) => { view.set({ cycle: e.target.value }); showAll = false; render(); });
+  $('#fixonly').addEventListener('change', (e) => { view.set({ fixonly: e.target.checked }); showAll = false; render(); });
+  $('#q').addEventListener('input', (e) => {
+    view.set({ q: e.target.value.trim().toLowerCase() });
+    $('#qclear').hidden = !filters.q;
+    showAll = false;
+    if (solutionsMode()) renderGroupsSoon(); else render();
+  });
+  $('#qclear').addEventListener('click', () => {
+    $('#q').value = ''; view.set({ q: '' }); $('#qclear').hidden = true; render();
+  });
+  info = pageInfo({ label: 'About this page', into: '.nx-titlerow', at: 'end' });
+
+  $('#csv').addEventListener('click', () => (solutionsMode() ? askGroupExport() : exportCSV()));
+
+  /* --- expanding a finding -------------------------------------------------
+     Delegated, because the rows are re-rendered on every sort, filter and lens
+     change; per-row listeners would be re-bound thousands of times and leak the
+     old ones. The whole row is a click target for convenience, but the caret is
+     the real control and carries aria-expanded. */
+  $('#rows').addEventListener('click', (e) => {
+    if (solutionsMode()) return;        // those rows are keyed by fix: see below
+    /* Inside an open panel: its own controls, and never a row toggle. */
+    const csv = e.target.closest('[data-pcsv]');
+    if (csv) { exportFindingCSV(csv.dataset.pcsv); return; }
+    const pm = e.target.closest('[data-pm]');
+    if (pm) { panelMode.set(pm.dataset.vid, pm.dataset.pm); panelQ.set(pm.dataset.vid, ''); render(); return; }
+    if (e.target.closest('.vdetail')) return;
+
+    const row = e.target.closest('.vrow');
+    if (!row) return;
+    const vid = row.dataset.vid;
+    /* One open at a time in the new look: the detail shows in a single pop-out
+       panel beside the table (look.js nxDetailPanels), so opening a row closes the last. */
+    if (expanded.has(vid)) expanded.delete(vid);
+    else { if (document.body.classList.contains('look-next')) expanded.clear(); expanded.add(vid); }
+    render();
+    /* Put focus back where the user left it -- render() replaced the button. */
+    const back = $(`.vrow[data-vid="${CSS.escape(vid)}"] .vcaret`);
+    if (back) back.focus();
+  });
+
+  /* Filtering inside a panel must not re-render the world on every keystroke:
+     only the open panel's body changes, so the input keeps focus and caret. */
+  $('#rows').addEventListener('input', (e) => {
+    const box = e.target.closest('[data-pq]');
+    if (!box) return;
+    const vid = box.dataset.pq;
+    panelQ.set(vid, box.value);
+    const detail = $(`.vdetail[data-detail="${CSS.escape(vid)}"]`);
+    const v = (cache[lensOf()]?.vulns || []).find((x) => x.vid === vid);
+    if (!detail || !v) return;
+    const fresh = document.createElement('tbody');
+    fresh.innerHTML = panelRow(v);
+    const scroll = fresh.querySelector('.vasset-scroll, .vpanel-note:last-child');
+    const old = detail.querySelector('.vasset-scroll, .vpanel-note:last-child');
+    if (scroll && old) old.replaceWith(scroll);
+  });
+
+  /* The Solutions rows, the same way but keyed by fix. */
+  $('#rows').addEventListener('click', (e) => {
+    if (!solutionsMode()) return;
+    const csv = e.target.closest('[data-gcsv]');
+    if (csv) { exportGroupHostsCSV(csv.dataset.gcsv); return; }
+    /* A panel tab: a fresh list, so a fresh filter, and focus stays on the tab. */
+    const tab = e.target.closest('[data-gtab]');
+    if (tab) {
+      const key = tab.closest('[data-gdetail]').dataset.gdetail;
+      groupTab.set(key, tab.dataset.gtab);
+      groupQ.set(key, '');
+      redrawGroupPanel(key, `[data-gtab="${tab.dataset.gtab}"]`);
+      return;
+    }
+    if (e.target.closest('.vdetail')) return;
+
+    const row = e.target.closest('.vrow');
+    if (!row) return;
+    const key = row.dataset.gkey;
+    /* One open at a time in the new look: the detail shows in a single pop-out
+       panel beside the table (look.js nxDetailPanels), so opening a row closes the last. */
+    if (expandedGroups.has(key)) expandedGroups.delete(key);
+    else { if (document.body.classList.contains('look-next')) expandedGroups.clear(); expandedGroups.add(key); }
+    render();
+    const back = $(`.vrow[data-gkey="${CSS.escape(key)}"] .vcaret`);
+    if (back) back.focus();
+  });
+  $('#rows').addEventListener('input', (e) => {
+    const box = e.target.closest('[data-gq]');
+    if (!box) return;
+    const key = box.dataset.gq;
+    groupQ.set(key, box.value);
+    const g = currentGroups().find((x) => x.key === key);
+    const list = $(`.vdetail[data-gdetail="${CSS.escape(key)}"] [data-glist]`);
+    if (g && list) list.innerHTML = groupList(g, groupTab.get(key) || 'hosts');
+  });
+
+  /* --- clear all ----------------------------------------------------------
+     Clears the FILTERS, not the lens: which of the three questions you are
+     asking is a view, not a narrowing, and resetting it would throw away the
+     thing you navigated here for. */
+  $('#clearall').addEventListener('click', () => {
+    view.set({ q: '', sev: '', flag: '', fixonly: false, cycle: '', scope: '' });
+    $('#q').value = ''; $('#qclear').hidden = true;
+    $('#fixonly').checked = false; $('#cycle').value = '';
+    $$('[data-f="sev"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === '')));
+    $$('[data-f="flag"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === '')));
+    $$('[data-f="scope"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === '')));
+    showAll = false;
+    render();
+  });
+  /* The three lenses are three separate server-side sweeps, so Refresh runs the
+     one you are looking at. Sweeping all three would be ~2.5 minutes of console
+     time for data you did not ask for. */
+  $('#refresh').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Sweeping…';
+    try {
+      const res = await vmPost(`/api/refresh?source=${encodeURIComponent(lensOf())}`);
+      if (res.refreshed) {
+        delete cache[lensOf()];
+        groupCache.clear();             // the fixes were grouped from the sweep just replaced
+        toast('Sweep complete', LENSES[lensOf()].title, 'ok');
+        await loadLens(lensOf());
+      } else {
+        toast('Not refreshed', res.message || 'Nothing to refresh.', 'err');
+      }
+    } catch (err) {
+      toast('Sweep failed', `${err.message} — this sweep needs the VPN.`, 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  });
+
+  loadLens(lensOf());               // whichever lens you were last reading
+  loadSolutions();
+  loadAssetIPs();                   // warm, so the first export does not wait
+});
+</script>
+{% endblock %}

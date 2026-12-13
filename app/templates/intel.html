@@ -1,0 +1,445 @@
+{% extends "base.html" %}
+{% from "_look.html" import kev_banner, range_select, expand_tool %}
+{% block title %}Intel{% endblock %}
+
+{% block content %}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Intel</h1></div>
+    <p class="nx-sub">Exploitation reports, advisories for kit we run, and the news a CVE gate cannot see</p>
+  </div>
+  <div class="nx-actions">
+    {{ range_select("Published") }}
+  </div>
+</header>
+
+{# The time buttons, kept as the page's own control but shown as the
+   "Published" dropdown in the header (look.js nxRangeSelect). #}
+<div class="filters" data-nx-range hidden>
+  <span class="flabel">Published</span>
+  <button aria-pressed="true"  data-since="today">Today</button>
+  <button aria-pressed="false" data-since="3d">3 days</button>
+  <button aria-pressed="false" data-since="7d">7 days</button>
+  <button aria-pressed="false" data-since="30d">30 days</button>
+  <button aria-pressed="false" data-since="90d">90 days</button>
+  <button aria-pressed="false" data-since="6m">6 months</button>
+  <button aria-pressed="false" data-since="9m">9 months</button>
+  <button aria-pressed="false" data-since="1y">1 year</button>
+  <button aria-pressed="false" data-since="all">All time</button>
+</div>
+
+<div class="filters" style="padding:0 0 14px">
+  <span class="flabel">Relevance</span>
+  <button aria-pressed="true"  data-org="all">All intel</button>
+  <button aria-pressed="false" data-org="only">Acme only</button>
+</div>
+
+{# Not a full tile at the top of the page: its explanation is
+   read once and its counts only summarise the tiles below, so it is one muted
+   line here, and the first tile is the one an analyst acts on. #}
+<details class="fnote" style="margin:0 0 14px;font-family:var(--f-mono);font-size:10.5px;letter-spacing:.06em">
+  <summary style="max-width:100%;flex-wrap:wrap">Why this page exists <span class="tile-note" id="intelnote">—</span></summary>
+  <p class="herosub" style="font-family:var(--f-ui);font-size:12.5px;letter-spacing:0">
+    KEV and EPSS both need a CVE id, and the asset-match gate needs a resolved
+    product. A zero-day satisfies none of them — which is what makes it a
+    zero-day. Most of this page reached the board some other way: the words in
+    the advisory, or the name of something this estate runs. The vendor
+    advisories do carry CVEs; they are here because the vendor names kit we run.
+  </p>
+</details>
+
+<section class="tile" data-nx-auto style="margin-bottom:14px">
+  <div class="tile-head">
+    <h2>Reported as exploited now</h2>
+    <span class="tile-note" id="exnote">—</span>
+  {{ expand_tool() }}</div>
+  <div class="caught" id="exploited"><div class="loading">Loading…</div></div>
+  <div id="exhidden"></div>
+  <p class="herosub" style="margin:14px 0 0;font-size:12.5px">
+    Raised on <b>exploitation</b>, never on severity. "Critical" is a rating and
+    every feed is full of them; "actively exploited" is an observation about the
+    world. There may be no patch — that is not a reason to be unaware of it.
+  </p>
+</section>
+
+{# The vendors' own advisories for kit we run. They carry CVEs, so
+   no block below could hold them, and filed on Intake they go unnoticed --
+   Cisco Nexus / NX-OS / APIC advisories, some of them RCE on switches Acme
+   runs, among them. #}
+<section class="tile" data-nx-auto style="margin-bottom:14px">
+  <div class="tile-head">
+    <h2>Vendor advisories for kit we run</h2>
+    <span class="tile-note" id="vnote">—</span>
+  {{ expand_tool() }}</div>
+  <div class="caught" id="vendor"><div class="loading">Loading…</div></div>
+  <div id="vhidden"></div>
+  <p class="herosub" style="margin:14px 0 0;font-size:12.5px">
+    From the vendors' own security feeds (Cisco, Palo Alto, SonicWall, Oracle,
+    Chrome, Jenkins), kept only when the inventory shows we run the product or the
+    SOC has <b>declared</b> it: network kit Rapid7 cannot see, listed in
+    <code>config/declared_estate.json</code>. Flagged only when <b>exploited</b>
+    (a CVE on CISA or VulnCheck KEV), like the rest of this page. The vendor's own
+    rating is shown as theirs, not ours.
+  </p>
+</section>
+
+{# CrowdStrike Falcon Intelligence: the actors it says target the
+   UK or Ireland. Names and links only -- CrowdStrike's descriptions are its
+   licensed content -- so each name opens the actor's page in Falcon. #}
+<section class="tile" data-nx-auto style="margin-bottom:14px" id="t-actors">
+  <div class="tile-head">
+    <h2>Who targets the UK and Ireland</h2>
+    <span class="tile-note" id="anote">—</span>
+    <span class="spacer" style="flex:1"></span>
+    <button class="btn" id="aall" aria-pressed="false" hidden>Show all</button>
+  {{ expand_tool() }}</div>
+  <div class="caught" id="actors"><div class="loading">Loading…</div></div>
+  <p class="herosub" style="margin:14px 0 0;font-size:12.5px" id="actors-source">
+    From CrowdStrike Falcon Intelligence. Actors targeting <b>education or healthcare</b>
+    (the sectors closest to the organisation's own) come first, then by last activity. Names open the actor's profile in Falcon
+    (sign-in needed); the dashboard keeps names, dates and tags, never CrowdStrike's text. Falcon's
+    reports arrive as items in <b>Watching</b> below, title and link only.
+  </p>
+</section>
+
+<section class="tile" data-nx-auto style="margin-bottom:14px">
+  <div class="tile-head">
+    <h2>Watching</h2>
+    <span class="tile-note" id="wnote">—</span>
+  {{ expand_tool() }}</div>
+  <div class="caught" id="watching"><div class="loading">Loading…</div></div>
+  <div id="whidden"></div>
+</section>
+
+<section class="tile" data-nx-auto>
+  <div class="tile-head">
+    <h2>Dropped — with reasons</h2>
+    <span class="tile-note" id="dnote">—</span>
+  {{ expand_tool() }}</div>
+  <div class="dropped" id="dropped"><div class="loading">Loading…</div></div>
+  <div id="dhidden"></div>
+  <p class="herosub" style="margin:14px 0 0;font-size:12.5px">
+    General news is the <b>only</b> lane allowed to drop, so its drops belong
+    beside what it kept. Reinstating one moves it to <b>Watching</b> above
+    rather than out of sight — on the old surfaces a rescued item left the
+    Intake dropped list and appeared nowhere else, so being saved made it
+    harder to see.
+  </p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+/* Today first: the page is read each morning for what is
+   new; the wider ranges are one click away. */
+let SINCE = 'today';
+let ORG_ONLY = false;
+/* Off by default so the page paints fast; the reader turns it on when a cap is
+   actually standing between them and something. Reset whenever the range
+   changes, because the cap that mattered at All time rarely binds at 7 days. */
+let UNCAPPED = false;
+
+const RANGE_LABEL = { today: 'today', '3d': 'the last 3 days', '7d': 'the last 7 days',
+  '30d': 'the last 30 days', '90d': 'the last 90 days', '6m': 'the last 6 months',
+  '9m': 'the last 9 months', '1y': 'the last year', all: 'all time' };
+
+function whyChips(why) {
+  return (why || []).map(w => `<span class="chip c-unk1">${esc(w)}</span>`).join(' ');
+}
+
+function when(row) {
+  return row.published_at ? esc(fmtDate(row.published_at)) : '';
+}
+
+/* The gates write their reason for the log ("Dropped by: general news lane -
+   relevance 0.25 below 0.35 - breach, cloud"). Read out in words here; the
+   raw text stays as the tooltip. */
+function plainReason(r) {
+  const text = String(r || '');
+  let m = text.match(/^Dropped by: general news lane - relevance ([\d.]+) below ([\d.]+) - (.*)$/);
+  if (m) {
+    const what = /^no CVE/.test(m[3]) ? m[3] : `matched: ${m[3]}`;
+    return `Scored ${m[1]}, needs ${m[2]} to be kept · ${what}`;
+  }
+  m = text.match(/^Dropped by: vendor advisory lane - (.*)$/);
+  if (m) return `Vendor advisory: ${m[1]}`;
+  return text.replace(/^Dropped by:\s*/, '');
+}
+
+/* What the filters took away, stated on the page rather than left implied.
+   A filter that silently removes rows turns "nothing is being exploited" into
+   a claim the page has not actually checked. */
+function hiddenStrip(h, noun) {
+  const why = [];
+  if (h.range) why.push(`${num(h.range)} outside this date range`);
+  if (h.org) why.push(`${num(h.org)} not Acme-relevant`);
+  if (h.cap) why.push(`${num(h.cap)} beyond the display cap`);
+  if (!why.length) return '';
+  const gone = h.range + h.org + h.cap;
+  /* The range and relevance filters are the reader's own choices, and the
+     controls that set them are right there. The cap is not -- it is ours, and
+     without a way past it "370 beyond the display cap" is a statement the
+     reader can do nothing about. Only that one gets an action. */
+  const lift = h.cap && !UNCAPPED
+    ? ` <button class="linkbtn" data-liftcap="1">Show all ${num(h.total - h.range - h.org)}</button>` : '';
+  return `<div class="muted-strip" style="margin:10px 0 0">
+    <span class="mcount"><b>${num(gone)}</b> of ${num(h.total)} ${esc(noun)}
+      not shown — ${why.join(' · ')}${lift}</span>
+  </div>`;
+}
+
+/* Packages the AI read out of this article. Labelled as the
+   AI's, coloured only when we pull one; the quote, projects and version verdict
+   are on Software -> Malicious versions, which this links to. */
+function aiPackages(row) {
+  const pk = row.ai_packages || [];
+  if (!pk.length) return '';
+  const said = { pulled: 'we pull it', not_pulled: "we don't pull it" };
+  return `<div class="cw" style="margin-top:5px">Named by AI: ${pk.slice(0, 6).map((p) =>
+    `<span class="chip ${p.status === 'pulled' ? 'c-bad' : 'c-plain'}">${esc(p.package)}
+      (${esc(p.registry)}) · ${esc(said[p.status] || 'not matched yet')}</span>`).join(' ')}${
+    pk.length > 6 ? ` +${num(pk.length - 6)}` : ''}
+    · <a href="/vm/software?view=malicious">details on Software</a></div>`;
+}
+
+function intelRow(row, urgent) {
+  const link = row.url
+    ? `<a href="${esc(row.url)}" target="_blank" rel="noopener">${esc(row.title)}</a>`
+    : esc(row.title);
+  /* Acme-relevant rows sort first and say so - "we run this" is the difference
+     between something to act on and something to be aware of. */
+  const tag = row.org
+    ? `<span class="chip c-bad">Acme</span><br><span class="chip c-plain" style="margin-top:4px">${esc(row.lane)}</span>`
+    : `<span class="chip ${urgent ? 'c-unk1' : 'c-plain'}">${esc(row.lane)}</span>`;
+  return `<div class="caughtrow flagcol">
+    <div style="white-space:nowrap">${tag}</div>
+    <div>
+      <div class="ct">${link}</div>
+      <div class="cw">${esc(row.summary || '')}</div>
+      <div class="cw" style="margin-top:5px">${whyChips(row.why)}</div>
+      ${aiPackages(row)}
+    </div>
+    <div class="cw" style="text-align:right;white-space:nowrap">
+      ${esc(row.source)}<br>${when(row)}
+    </div>
+  </div>`;
+}
+
+/* A vendor advisory, exploitation first: the one flag is "exploited", from
+   CISA or VulnCheck KEV. The vendor's own rating follows as plain text,
+   credited to the vendor -- a rating is not an observation about the world. */
+function vendorRow(row) {
+  const link = row.url
+    ? `<a href="${esc(row.url)}" target="_blank" rel="noopener"${row.vendor_title !== row.title
+        ? ` title="${esc(row.vendor_title)}"` : ''}>${esc(row.title)}</a>`
+    : esc(row.title);
+  /* Same red Acme tag as the other blocks: every row here is kit we run. */
+  const flag = (row.org ? '<span class="chip c-bad">Acme</span><br>' : '')
+    + (row.exploited.length
+      ? '<span class="chip c-bad" style="margin-top:4px">exploited</span>'
+      : '<span class="chip c-plain" style="margin-top:4px">not known exploited</span>');
+  const facts = [
+    row.exploited.map(e => `${esc(e.cve)} on ${esc(e.list)}`).join(', '),
+    row.vendor_rating ? esc(row.vendor_rating) : '',
+    row.cve_count ? `${num(row.cve_count)} CVE${row.cve_count === 1 ? '' : 's'}` : '',
+  ].filter(Boolean).join(' · ');
+  return `<div class="caughtrow flagcol">
+    <div style="white-space:nowrap">${flag}</div>
+    <div>
+      <div class="ct">${link}</div>
+      ${facts ? `<div class="cw">${facts}</div>` : ''}
+      <div class="cw" style="margin-top:5px">${whyChips(row.why)}</div>
+    </div>
+    <div class="cw" style="text-align:right;white-space:nowrap">
+      ${esc(row.source)}<br>${when(row)}
+    </div>
+  </div>`;
+}
+
+/* CrowdStrike's actors. Loaded once: they do not follow the date range,
+   which is about when items were published, not when an actor was active. */
+let ACTORS = null, ACTORS_ALL = false;
+function actorRow(a) {
+  const last = a.last_activity
+    ? new Date(a.last_activity).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '';
+  const chips = [
+    ...(a.near || []).map((i) => `<span class="chip c-bad">${esc(i)}</span>`),
+    ...(a.home || []).map((c) => `<span class="chip c-plain">${esc(c)}</span>`),
+    ...(a.motivations || []).slice(0, 2).map((m) => `<span class="chip c-unk1">${esc(m)}</span>`),
+    a.active ? '' : '<span class="chip c-plain">inactive</span>',
+  ].join(' ');
+  /* Same three columns as the item rows: the actor family where they carry
+     the lane, the name and tags, then origin and when last active. */
+  return `<div class="caughtrow flagcol">
+    <div style="white-space:nowrap"><span class="chip ${(a.near || []).length ? 'c-unk1' : 'c-plain'}">${esc(a.kind || 'actor')}</span></div>
+    <div>
+      <div class="ct">${a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.name)}</a>` : esc(a.name)}</div>
+      <div class="cw" style="margin-top:5px">${chips}</div>
+    </div>
+    <div class="cw" style="text-align:right;white-space:nowrap">
+      ${esc((a.origins || []).join(', '))}<br>${last ? `last active ${esc(last)}` : ''}
+    </div>
+  </div>`;
+}
+function paintActors() {
+  const d = ACTORS;
+  if (!d) return;
+  const box = $('#actors');
+  if (!d.fetched_at) {
+    $('#anote').textContent = d.connected ? 'not pulled yet' : 'CrowdStrike not connected';
+    box.innerHTML = `<div class="emptystate">${d.connected
+      ? 'Press Refresh CrowdStrike on the Coverage page, or wait for the next refresh.'
+      : 'This dashboard has no CrowdStrike credentials.'}</div>`;
+    return;
+  }
+  const shown = ACTORS_ALL ? d.actors : d.actors.filter((a) => (a.near || []).length);
+  const demoActors = d.actors.some((a) => a.synthetic);
+  $('#anote').textContent = demoActors
+    ? 'Fictional actor example'
+    : `${num(d.near)} target education or healthcare · ${num(d.actors.length)} target the UK or Ireland`;
+  if (demoActors) $('#actors-source').textContent = 'This panel shows a fictional actor profile from the Acme demo.';
+  $('#aall').hidden = d.near === d.actors.length;
+  $('#aall').textContent = ACTORS_ALL ? 'Education and healthcare only' : `Show all ${num(d.actors.length)}`;
+  $('#aall').setAttribute('aria-pressed', String(ACTORS_ALL));
+  box.innerHTML = shown.length ? shown.map(actorRow).join('')
+    : '<div class="emptystate">No actor CrowdStrike tracks names the UK or Ireland and education or healthcare.</div>';
+  clip(box, { height: 420, label: 'actors' });
+}
+async function loadActors() {
+  try { ACTORS = await api('/api/intel/crowdstrike-actors'); }
+  catch (err) { failTile($('#actors'), err); return; }
+  paintActors();
+}
+
+/* A list cut by the server cap could have two controls: the clip's "Show all
+   N" (only what was loaded) and the strip's "Show them". With a cap there is
+   one: the strip's, which loads the rest and opens the
+   list. Without one, the clip's toggle is the only control. */
+let EXPAND_NEXT = false;
+function listTile(el, hiddenEl, h, noun, opts) {
+  if (EXPAND_NEXT) el.classList.add('expanded');
+  clip(el, opts);
+  hiddenEl.innerHTML = hiddenStrip(h, noun);
+  if (hiddenEl.querySelector('[data-liftcap]')) {
+    const t = el.parentElement.querySelector('.cliptoggle');
+    if (t) t.remove();
+  }
+}
+
+async function load() {
+  let d;
+  try {
+    d = await api('/api/intel?since=' + encodeURIComponent(SINCE)
+                  + '&org=' + (ORG_ONLY ? 'only' : 'all')
+                  + (UNCAPPED ? '&limit=0' : ''));
+  } catch (err) { failTile($('#exploited'), err); return; }
+
+  const range = RANGE_LABEL[d.since] || d.since;
+  /* Counts are the whole filtered set; say when the list under them is cut. */
+  const showing = (name) => (d.shown && d.shown[name] < d.counts[name] ? ` · showing ${num(d.shown[name])}` : '');
+  const scope = d.org_only ? 'Acme-relevant only' : `${num(d.counts.org)} Acme-relevant`;
+  /* When the feeds last ran: an empty "today" on a day nothing was collected
+     must not read as "nothing happened". Stored times are UTC without a zone. */
+  const collected = d.collected_at ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(d.collected_at) ? d.collected_at : `${d.collected_at}Z`) : null;
+  const ageH = collected ? (Date.now() - collected) / 3600e3 : Infinity;
+  const collectedTxt = collected
+    ? `feeds last collected ${collected.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
+    : 'feeds not collected yet';
+  const notCollected = !collected || (d.since === 'today' && collected.toDateString() !== new Date().toDateString())
+    || (d.since === '3d' && ageH > 72);
+  const emptyWhy = notCollected ? ` <b>Nothing has been collected ${esc(range)}</b>: ${esc(collectedTxt)}. Run the refresh before reading this as quiet.` : '';
+  $('#intelnote').textContent =
+    `${num(d.counts.exploited)} exploited · ${num(d.counts.watching)} watching · `
+    + `${scope} · published ${range} · ${collectedTxt}`;
+  $('#intelnote').classList.toggle('is-stale', ageH > 26);
+
+  $('#vnote').textContent = d.counts.vendor
+    ? `${num(d.counts.vendor)} for kit we run · ${num(d.counts.vendor_exploited)} exploited${showing('vendor')}`
+    : 'none in this range';
+  $('#vendor').innerHTML = d.vendor.length
+    ? d.vendor.map(vendorRow).join('')
+    : `<div class="emptystate">No vendor advisory for kit we run was published ${esc(range)}.${emptyWhy}</div>`;
+  listTile($('#vendor'), $('#vhidden'), d.hidden.vendor, 'vendor advisories', { height: 420, label: 'advisories' });
+
+  $('#exnote').textContent = d.counts.exploited
+    ? `${num(d.counts.exploited)} raised · ${num(d.counts.exploited_org)} name something we run${showing('exploited')} · ours first, then highest relevance`
+    : 'nothing raised in this range';
+  $('#exploited').innerHTML = d.exploited.length
+    ? d.exploited.map(r => intelRow(r, true)).join('')
+    : `<div class="emptystate">Nothing published ${esc(range)} is reported as being
+       exploited${d.org_only ? ' and names something we run' : ''}.${emptyWhy}</div>`;
+  $('#exhidden').innerHTML = hiddenStrip(d.hidden.exploited, 'raised items');
+
+  $('#wnote').textContent = `${num(d.counts.watching)} kept, never dropped${showing('watching')} · ours first, then highest relevance`;
+  $('#watching').innerHTML = d.watching.length
+    ? d.watching.map(r => intelRow(r, false)).join('')
+    : `<div class="emptystate">Nothing filed in this range.${emptyWhy}</div>`;
+  listTile($('#watching'), $('#whidden'), d.hidden.watching, 'filed items', { height: 420, label: 'items' });
+
+  $('#dnote').textContent = `${num(d.counts.dropped)} no lane kept${showing('dropped')}`;
+  $('#dropped').innerHTML = d.dropped.length ? d.dropped.map(x => `
+    <div class="droprow" data-item="${x.item_id}">
+      <div>
+        <div class="dt">${x.url
+          ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>`
+          : esc(x.title)}</div>
+        <div class="dr" title="${esc(x.reason || '')}">${esc(plainReason(x.reason))}</div>
+        <div class="dr">${esc(x.source)} · ${when(x)}</div>
+      </div>
+      <span class="chip c-plain">${esc(x.score ?? '')}</span>
+      <button class="ovr" data-item="${x.item_id}">Reinstate</button>
+    </div>`).join('')
+    : '<div class="emptystate">Nothing was dropped by every lane in this range.</div>';
+  listTile($('#dropped'), $('#dhidden'), d.hidden.dropped, 'dropped items', { height: 380, label: 'items' });
+
+  $$('#dropped .ovr').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'Reinstating…';
+      try {
+        await api(`/api/intake/${btn.dataset.item}/reinstate`, { method: 'POST' });
+        btn.textContent = 'Reinstated';
+      } catch (err) {
+        btn.textContent = 'Failed';
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+(async function () {
+  loadActors();
+  $('#aall').addEventListener('click', () => { ACTORS_ALL = !ACTORS_ALL; paintActors(); });
+
+  $$('.filters button[data-since]').forEach(b => b.addEventListener('click', async () => {
+    $$('.filters button[data-since]').forEach(o => o.setAttribute('aria-pressed', 'false'));
+    b.setAttribute('aria-pressed', 'true');
+    SINCE = b.dataset.since;
+    UNCAPPED = false;      // a new range deserves the fast paint again
+    await load();
+  }));
+
+  $$('.filters button[data-org]').forEach(b => b.addEventListener('click', async () => {
+    $$('.filters button[data-org]').forEach(o => o.setAttribute('aria-pressed', 'false'));
+    b.setAttribute('aria-pressed', 'true');
+    ORG_ONLY = b.dataset.org === 'only';
+    await load();
+  }));
+
+  /* Delegated: the strips are rebuilt on every load, so a listener bound to
+     today's button would be gone by the time anyone clicked tomorrow's. */
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-liftcap]');
+    if (!b) return;
+    b.textContent = 'Loading…';
+    b.disabled = true;
+    UNCAPPED = true;
+    EXPAND_NEXT = true;
+    await load();
+    EXPAND_NEXT = false;
+  });
+
+  await load();
+})();
+</script>
+{% endblock %}

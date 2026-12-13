@@ -1,0 +1,790 @@
+{% extends "base.html" %}
+{% from "_look.html" import kev_banner, range_select, expand_tool %}
+{% block title %}Queue{% endblock %}
+
+{% block content %}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Queue</h1></div>
+    <p class="nx-sub">What to act on, in order, and who it goes to · then every tracked threat with the board's verdict and the team's decisions</p>
+  </div>
+  <div class="nx-actions">
+    {{ range_select("Threats published") }}
+  </div>
+</header>
+
+{# The action queue (score.py's ranking), moved from the Wall in the
+   restructure. "Raise with" is the team that fixes it, from the
+   raising-to matrix; the security team needs no assignee. The
+   page's filters below are for the tracked threats, not this list. #}
+<section class="tile q-actions" aria-labelledby="qa-h">
+  <div class="tile-head"><h2 id="qa-h">Action queue</h2><span class="tile-note" id="qa-note">—</span></div>
+  <div class="queue" id="qa"><div class="loading">Loading…</div></div>
+</section>
+
+{# The time buttons, kept as the page's own control but shown as the
+   "Published" dropdown in the header (look.js nxRangeSelect). #}
+<div class="filters" data-nx-range hidden>
+  <span class="flabel">Published</span>
+  <button aria-pressed="false" data-f="since" data-v="today">Today</button>
+  <button aria-pressed="false" data-f="since" data-v="3d">3 days</button>
+  <button aria-pressed="true" data-f="since" data-v="7d">7 days</button>
+  <button aria-pressed="false" data-f="since" data-v="30d">30 days</button>
+  <button aria-pressed="false" data-f="since" data-v="90d">90 days</button>
+  <button aria-pressed="false" data-f="since" data-v="6m">6 months</button>
+  <button aria-pressed="false" data-f="since" data-v="9m">9 months</button>
+  <button aria-pressed="false" data-f="since" data-v="1y">1 year</button>
+  <button aria-pressed="false" data-f="since" data-v="all">All time</button>
+</div>
+
+<div class="filters">
+  <span class="flabel">Plane</span>
+  <button aria-pressed="true"  data-f="plane" data-v="all">All</button>
+  <button aria-pressed="false" data-f="plane" data-v="corporate">Corporate</button>
+  <button aria-pressed="false" data-f="plane" data-v="product">Product</button>
+  <span class="flabel" style="margin-left:14px">Confidence</span>
+  <button aria-pressed="true"  data-f="confidence" data-v="all">All</button>
+  <button aria-pressed="false" data-f="confidence" data-v="vulnerable">Vulnerable</button>
+  <button aria-pressed="false" data-f="confidence" data-v="unknown">Unknown</button>
+  <button aria-pressed="false" data-f="confidence" data-v="confirmed_absent">Confirmed absent</button>
+  <span class="flabel" style="margin-left:14px">Decision</span>
+  <button aria-pressed="true"  data-f="state" data-v="open">Undecided</button>
+  <button aria-pressed="false" data-f="state" data-v="accepted">Accepted</button>
+  <button aria-pressed="false" data-f="state" data-v="closed">Closed</button>
+  <button aria-pressed="false" data-f="state" data-v="all">All</button>
+</div>
+
+<div class="filters searchbar">
+  <div class="searchbox">
+    <input id="q" type="search" autocomplete="off" spellcheck="false"
+           placeholder="Search product or CVE…" aria-label="Search product or CVE">
+    <button class="sclear" id="qclear" hidden aria-label="Clear search">&times;</button>
+  </div>
+  <span class="flabel">View</span>
+  <button aria-pressed="true"  data-f="view" data-v="grouped">Grouped</button>
+  <button aria-pressed="false" data-f="view" data-v="flat">Flat</button>
+</div>
+
+<div id="mutedstrip"></div>
+
+<div class="cols wide split" id="split">
+  <section class="tile" data-nx-auto style="padding-top:14px">
+    <div class="tile-head">
+      <h2>Threats by product</h2>
+      <span class="tile-note" id="rowcount">—</span>
+      <button class="widenbtn" id="widen" aria-pressed="false"
+              title="Give the table the full width. The side tiles move underneath.">
+        Full width</button>
+    {{ expand_tool() }}</div>
+    <div class="tablewrap" id="groupwrap">
+      <div class="glist">
+        <div class="grid-row ghead">
+          <span>Product</span><span>Plane</span><span>Worst confidence</span>
+          <span class="num">Findings</span><span class="num">Top EPSS</span>
+          <span class="num">KEV</span><span class="num" title="The most hosts one CVE in this product is on, corporate and product together: the number the KEV banner shows">Hosts</span><span></span>
+        </div>
+        <div id="gbody"><div class="loading">Loading…</div></div>
+      </div>
+    </div>
+
+    <div class="tablewrap" id="flatwrap" hidden>
+      <table class="threats">
+        <thead><tr>
+          <th>Threat</th><th>Plane</th><th>Confidence</th><th>Assets</th>
+          <th>EPSS</th><th>&Delta;30d</th><th>KEV</th><th>Age</th><th>Owner</th>
+        </tr></thead>
+        <tbody id="tbody"><tr><td colspan="9" class="loading">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="splitter" id="splitter" role="separator" tabindex="0"
+       aria-orientation="vertical" aria-label="Resize the tracked threats panel"></div>
+
+  <div class="side">
+    <section class="tile" data-nx-auto>
+      <div class="tile-head"><h2>EPSS movers</h2><span class="tile-note">Real 30-day history</span>{{ expand_tool() }}</div>
+      <div class="movers" id="movers"></div>
+    </section>
+    <section class="tile" data-nx-auto>
+      <div class="tile-head"><h2>Coverage by site</h2><span class="tile-note">Console site membership</span>{{ expand_tool() }}</div>
+      <div id="coverage"></div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+const filters = { plane: 'all', confidence: 'all', state: 'open', since: '7d' };
+let view = 'grouped';
+let search = '';
+
+/* Muted products are a personal working filter, so they live in this browser
+   rather than the database - muting Tomcat on your screen must not change what
+   the Wall shows anyone else. The hidden count is always rendered: a filter
+   that conceals its own effect is the one place the board could mislead you. */
+const MUTE_KEY = 'ew.analyst.muted';
+let muted = new Set();
+let revealMuted = false;
+try { muted = new Set(JSON.parse(localStorage.getItem(MUTE_KEY) || '[]')); } catch (e) { muted = new Set(); }
+function saveMuted() {
+  try { localStorage.setItem(MUTE_KEY, JSON.stringify([...muted])); } catch (e) { /* private mode */ }
+}
+
+/* Renders are async, so a slow earlier request can land after a newer one and
+   repaint the table with stale rows - typing "tomcat" then clearing it left
+   Tomcat on screen with an empty search box. Each render takes a ticket and
+   only writes if it is still the newest. */
+let renderSeq = 0;
+let detailSeq = 0;   // ids for the open product lists; only need to be unique on the page
+
+function apiParams(extra, opts) {
+  const p = new URLSearchParams(filters);
+  if (search) p.set('q', search);
+  if ((opts || {}).mutes && !revealMuted) muted.forEach(m => p.append('exclude', m));
+  for (const [k, v] of Object.entries(extra || {})) p.set(k, v);
+  return p;
+}
+
+const RANGE_LABEL = { today: 'today', '3d': 'last 3 days', '7d': 'last 7 days',
+  '30d': 'last 30 days',
+  '90d': 'last 90 days', '6m': 'last 6 months', '9m': 'last 9 months',
+  '1y': 'last year', all: 'all time' };
+
+/* A finding's drawer, laid out as the KEV banner's CVE drawer (look.js): tags
+   and a title, the figures in boxes, then each part in a box of its own with a
+   sentence-case title. The recommended action sits with the decision it
+   informs, and the links to check it with the feeds that carried it, so the
+   strip of sections fits on one line. */
+const feedDay = (iso) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+};
+
+function drawerHtml(t) {
+  const kev = t.kev_details;
+  const kevName = kev && kev.source === 'vulncheck' ? 'VulnCheck KEV' : 'CISA KEV';
+  const meta = [
+    t.name !== t.cve_id ? t.cve_id : '',
+    kev ? `on ${kevName}${kev.date_added ? ` since ${kev.date_added}` : ''}${kev.source === 'vulncheck' ? ', not on CISA’s list' : ''}` : '',
+    kev && kev.known_ransomware ? 'used in ransomware' : '',
+    t.owner && t.owner !== '—' ? `owner ${t.owner}` : '',
+  ].filter(Boolean).join(' · ');
+  const drift = t.epss_delta !== '—' && t.epss_delta !== 'no change' ? t.epss_delta : '';
+  const fixes = t.fixed_versions && t.fixed_versions.length
+    ? `<div class="nx-vers">${t.fixed_versions.map(v => `<span>${esc(v)}</span>`).join('')}</div>
+       ${t.fixed_versions_for ? `<p class="nx-hsub">The filing's fixes, for ${esc(t.fixed_versions_for)}.</p>` : ''}`
+    : '<p class="nx-dline">No fixed release published.</p>';
+  const decided = t.state !== 'open' ? `
+    <div class="nx-dtable nx-facts" role="table" aria-label="Decision on record">
+      <div class="nx-erow" role="row"><div role="cell">State</div><div role="cell">${esc(nxCap(t.state))}${t.review_overdue ? ' <span class="nx-warn">· review overdue</span>' : ''}</div></div>
+      <div class="nx-erow" role="row"><div role="cell">By</div><div role="cell">${esc(t.state_by || '—')}</div></div>
+      ${t.review_at ? `<div class="nx-erow" role="row"><div role="cell">Review by</div><div role="cell">${esc(fmtDate(t.review_at))}</div></div>` : ''}
+    </div>
+    ${t.state_reason ? `<p class="nx-dnote">${esc(t.state_reason)}</p>` : ''}` : '';
+  const carried = t.carried_by.slice(0, 5);
+  return `<div class="nx-cvd nx-tdrawer">
+    <header class="nx-cvhead">
+      <div class="nx-cvtags">
+        <span class="chip ${t.confidence_cls}"><span class="dot" style="background:${t.confidence_color}"></span>${esc(t.confidence_label)}</span>
+        <span class="nx-flag soft">${esc(nxCap(t.plane))} plane</span>
+        ${kev ? '<span class="nx-flag">Known exploited</span>' : ''}
+        <button type="button" class="nx-iconbtn" id="dclose" aria-label="Close" title="Close (Esc)">${NX_CLOSE}</button>
+      </div>
+      <h3>${esc(t.name)}</h3>
+      <p class="nx-cvmeta"><b>${esc(t.product)}</b>${meta ? ` · ${esc(meta)}` : ''}</p>
+    </header>
+    ${nxCveStats([['Hosts', t.assets], ['EPSS', t.epss, drift], ['CVSS', fmtCvss(t.cvss), t.cvss != null && t.cvss_source ? `${t.cvss_source}'s rating` : ''],
+      ['On the board', `${num(t.age_days)}d`]])}
+
+    <div class="dsec" data-nav="Why"><h4>Why this confidence state</h4>
+      <p class="nx-dtext">${esc(t.why)}</p>
+      <p class="nx-cvlabel nx-gap">Fixed in</p>
+      ${fixes}
+    </div>
+
+    <div class="dsec" data-nav="Evidence"><h4>Evidence <span>${num(t.evidence.length)}</span></h4>
+      ${t.evidence.length ? `<div class="nx-dtable nx-facts" role="table" aria-label="Evidence">${t.evidence.map(e =>
+        `<div class="nx-erow" role="row"><div role="cell">${esc(e.label)}</div><div role="cell" class="nx-eval">${esc(e.value)}</div></div>`).join('')}</div>`
+        : '<p class="nx-dline">No evidence recorded.</p>'}
+    </div>
+
+    ${t.epss_series.length > 1 ? `
+    <div class="dsec" data-nav="EPSS"><h4>EPSS, last ${t.epss_series.length} days</h4>
+      <div class="sparkwrap" id="drawer-spark"></div></div>` : ''}
+
+    <div class="dsec" data-nav="Decision"><h4>Decision</h4>
+      ${t.recommended_action ? `<p class="nx-cvlabel">Recommended action</p>
+        <p class="nx-dtext">${esc(t.recommended_action)}</p>` : ''}
+      <p class="nx-dnote">Advisory only: nothing here is raised, assigned or notified automatically.</p>
+      ${decided}
+      <label class="dlabel nx-gap" for="dreason">Reason (required to accept or close)</label>
+      <textarea id="dreason" class="dinput" rows="2"
+        placeholder="Why is this being accepted or closed?"></textarea>
+      <p class="dwho">Recorded as <b>{{ operator }}</b></p>
+      <div class="dactions">
+        <button class="btn btn-primary" data-decide="accepted">Accept risk · 90d</button>
+        <button class="btn" data-decide="closed">Close</button>
+        ${t.state !== 'open' ? '<button class="btn btn-quiet" data-decide="open">Reopen</button>' : ''}
+      </div>
+      <p class="nx-hsub nx-gap">Accepted and closed findings stay on the board with their evidence — filtered, never hidden.
+        An acceptance expires after 90 days so the decision is revisited rather than forgotten.</p>
+      <p class="dmsg" id="dmsg"></p>
+    </div>
+
+    <div class="dsec" data-nav="Hosts"><h4>Affected assets${t.asset_count ? ` <span>${esc(t.assets)}</span>` : ''}</h4>
+      <div id="assetlist"><p class="nx-dline">Each host behind the count, with the version that decided it.</p></div>
+      <button type="button" class="nx-btn" id="showassets" data-fid="${t.id}">Show the hosts</button>
+    </div>
+
+    <div class="dsec" data-nav="Sources"><h4>Sources <span>${num(t.sources.length)}</span></h4>
+      <p class="nx-cvlabel">Check it yourself</p>
+      <div class="linkrow">
+        ${t.links.length
+          ? t.links.map(l => `<a class="srcchip" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)} &#8599;</a>`).join('')
+          : '<span class="nx-hsub">No external reference available</span>'}
+      </div>
+      <p class="nx-cvlabel nx-gap">How it reached us</p>
+      ${carried.length ? `<div class="nx-dtable" role="list">${carried.map(c => `
+        <div class="nx-srow" role="listitem">
+          <a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.title.slice(0, 120))} &#8599;</a>
+          <span class="nx-hsub">${esc(c.source)}${feedDay(c.published_at) ? ` · ${esc(feedDay(c.published_at))}` : ''}</span>
+        </div>`).join('')}</div>
+        ${t.carried_by.length > carried.length ? `<p class="nx-hsub">and ${num(t.carried_by.length - carried.length)} more from ${esc(t.sources.map(s => s.name).join(', '))}</p>` : ''}`
+        : `<p class="nx-dline">${t.sources.length ? `Collected by ${esc(t.sources.map(s => s.name).join(' · '))}` : 'No source recorded.'}</p>`}
+      ${t.description ? `<p class="nx-cvlabel nx-gap">Advisory text</p>
+        <p class="nx-dtext dim">${esc(t.description.slice(0, 420))}${t.description.length > 420 ? '…' : ''}</p>` : ''}
+    </div>
+  </div>`;
+}
+
+async function open(id, tr) {
+  const t = await api(`/api/threats/${id}`);
+  $$('#tbody tr').forEach(r => r.setAttribute('aria-selected', String(r === tr)));
+  openDrawer(drawerHtml(t));
+  $$('#drawer [data-decide]').forEach(b => b.addEventListener('click', async () => {
+    const state = b.dataset.decide;
+    const reason = ($('#dreason') || {}).value || '';
+    if (state !== 'open' && !reason.trim()) {
+      $('#dmsg').textContent = 'A reason is required — a decision with no reason is indistinguishable from a mistake later.';
+      return;
+    }
+    b.disabled = true; $('#dmsg').textContent = 'Saving…';
+    try {
+      const r = await api(`/api/threats/${id}/decide`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ state, reason }),
+      });
+      $('#dmsg').textContent = `Recorded: ${r.state}${r.review_at ? ' · review by ' + fmtDate(r.review_at) : ''}`;
+      renderTable();
+    } catch (err) {
+      b.disabled = false;
+      $('#dmsg').textContent = 'Could not save — ' + (err.message || err);
+    }
+  }));
+  const assetsBtn = $('#showassets');
+  if (assetsBtn) assetsBtn.addEventListener('click', () => loadAssets(assetsBtn.dataset.fid, assetsBtn));
+
+  if (t.epss_series.length > 1) {
+    sparkline($('#drawer-spark'), t.epss_series, {
+      h: 40, color: 'var(--bad)', label: `${t.cve_id} EPSS`,
+      tipFmt: (v, i) => `day ${i + 1}: EPSS ${fmtEpss(v)}`,
+    });
+  }
+}
+
+function rowHtml(t, inGroup) {
+  // Inside a product group the product is the heading, so repeating it on every
+  // row is the noise this view exists to remove.
+  const sub = inGroup ? esc(t.cve_id) : `${esc(t.cve_id)} · ${esc(t.product)}`;
+  return `
+    <tr data-id="${t.id}" tabindex="0">
+      <td><div class="tname">${esc(t.name)}</div><div class="tprod">${sub}</div></td>
+      <td><span class="plane-tag${t.plane === 'product' ? ' prod' : ''}">${esc(t.plane)}</span></td>
+      <td><span class="chip ${t.confidence_cls}">
+        <span class="dot" style="background:${t.confidence_color}"></span>${esc(t.confidence_short)}</span></td>
+      <td class="num"${t.asset_count_is_floor ? ' title="At least: Rapid7 found this on more hosts than its sweep keeps names for"' : ''}>${esc(t.assets)}</td>
+      <td class="num">${esc(t.epss)}</td>
+      <td class="num ${t.epss_delta.startsWith('+') ? 'delta-up' : 'delta-flat'}">${esc(t.epss_delta)}</td>
+      <td class="num">${t.kev ? '<span class="kev">KEV</span>' : '—'}</td>
+      <td class="num">${t.age_days}d</td>
+      <td class="num">${esc(t.owner)}</td>
+    </tr>`;
+}
+
+function subRowHtml(t) {
+  const drift = t.epss_delta !== '—' && t.epss_delta !== 'no change'
+    ? ` · <span class="${t.epss_delta.startsWith('+') ? 'delta-up' : 'delta-flat'}">${esc(t.epss_delta)}</span>` : '';
+  return `
+    <div class="grid-row subrow" data-id="${t.id}" tabindex="0">
+      <div>
+        <div class="tname">${esc(t.name)}</div>
+        <div class="tprod">${esc(t.cve_id)} · ${t.age_days}d${drift}</div>
+      </div>
+      <div><span class="plane-tag${t.plane === 'product' ? ' prod' : ''}">${esc(t.plane)}</span></div>
+      <div><span class="chip ${t.confidence_cls}">
+        <span class="dot" style="background:${t.confidence_color}"></span>${esc(t.confidence_short)}</span></div>
+      <div class="num"></div>
+      <div class="num">${esc(t.epss)}</div>
+      <div class="num">${t.kev ? '<span class="kev">KEV</span>' : '—'}</div>
+      <div class="num">${esc(t.assets)}</div>
+      <div class="num"></div>
+    </div>`;
+}
+
+function bindRows(root) {
+  $$(root + ' [data-id]').forEach(tr => {
+    tr.addEventListener('click', () => open(tr.dataset.id, tr));
+    tr.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(tr.dataset.id, tr); }
+    });
+  });
+}
+
+/* ------------------------------------------------------------ muted strip */
+function renderMuted(groups) {
+  const strip = $('#mutedstrip');
+  if (!muted.size) { strip.innerHTML = ''; return; }
+  const hidden = (groups || [])
+    .filter(g => muted.has(g.product))
+    .reduce((n, g) => n + g.count, 0);
+  strip.innerHTML = `
+    <div class="muted-strip">
+      <span class="mlabel">Muted</span>
+      ${[...muted].sort().map(name => `
+        <span class="mutechip">${esc(name)}
+          <button data-unmute="${esc(name)}" aria-label="Unmute ${esc(name)}">&times;</button>
+        </span>`).join('')}
+      <span class="mcount">
+        <b>${num(hidden)}</b> finding${hidden === 1 ? '' : 's'} hidden in this range
+        &nbsp;·&nbsp;<a href="#" id="mtoggle" class="src">${revealMuted ? 'hide again' : 'show them'}</a>
+        &nbsp;·&nbsp;<a href="#" id="mclear" class="src">clear all</a>
+      </span>
+    </div>`;
+  $$('#mutedstrip [data-unmute]').forEach(b => b.addEventListener('click', () => {
+    muted.delete(b.dataset.unmute); saveMuted(); render();
+  }));
+  $('#mtoggle').addEventListener('click', (e) => { e.preventDefault(); revealMuted = !revealMuted; render(); });
+  $('#mclear').addEventListener('click', (e) => {
+    e.preventDefault(); muted.clear(); revealMuted = false; saveMuted(); render();
+  });
+}
+
+/* --------------------------------------------------------- grouped view */
+/* The host list behind a finding's count. Loaded on demand: most of the time
+   the number is enough, and every finding pulling its estate would make the
+   drawer slow for the common case. */
+async function loadAssets(fid, btn) {
+  const box = $('#assetlist');
+  btn.disabled = true;
+  btn.hidden = true;
+  box.innerHTML = `<div class="loading nx-loading" role="status"><span class="nx-spin" aria-hidden="true"></span>
+    Matching the estate…</div>`;
+  let d;
+  try {
+    d = await api(`/api/threats/${fid}/assets`);
+  } catch (err) {
+    btn.disabled = false;
+    btn.hidden = false;
+    box.innerHTML = `<p class="dmsg">Could not load assets — ${esc(err.message || String(err))}</p>`;
+    return;
+  }
+  btn.remove();
+
+  if (!d.total) {
+    box.innerHTML = `<p class="nx-dline">${esc(d.note ||
+      'No host in this plane carries a matching product record.')}</p>`;
+    return;
+  }
+
+  /* As the KEV drawer lists hosts: the name, then what is installed and what
+     says so, on a grid that wraps inside the drawer. */
+  const cover = (a) => (a.agent ? 'Insight agent' : (a.credentialed ? 'Credentialed scan' : 'Network scan only'));
+  const noIp = d.total - d.addresses_known;
+  box.innerHTML = `
+    <div class="assetsum">
+      ${d.groups.filter(g => g.count).map(g =>
+        `<span class="chip c-${g.key === 'affected' || g.key === 'unsupported' ? 'bad' : g.key === 'absent' ? 'good' : 'unk1'}">
+           ${num(g.count)} ${esc(g.label.toLowerCase())}</span>`).join(' ')}
+    </div>
+    ${d.groups.filter(g => g.assets.length).map(g => `
+      <div class="nx-agrp">
+        <p class="nx-agrphead"><span class="nx-cvlabel">${esc(g.label)}</span><b>${num(g.count)}</b></p>
+        ${g.why ? `<p class="nx-hsub">${esc(g.why)}</p>` : ''}
+        <div class="nx-alist assetwrap" role="table" aria-label="${esc(g.label)}">
+          ${g.assets.map(a => `
+            <div class="nx-arow" role="row">
+              <div role="cell"><span class="nx-hname">${nxHostName(a.hostname)}</span>
+                <span class="nx-hsub">${a.ip ? esc(a.ip) : 'No address recorded'} · ${esc(cover(a))}</span></div>
+              <div role="cell">${a.version ? `<span class="nx-hver">${nxVersion(a.version)}</span>` : '<span class="nx-hsub">Version unresolved</span>'}
+                <span class="nx-hsub">${esc(a.product || '')}${a.source === 'rapid7' ? ` · Rapid7 reports it${d.rapid7_as_of ? ` (as of ${esc(d.rapid7_as_of)})` : ''}`
+                  : a.source === 'rapid7_elsewhere' ? ` · Rapid7 finds it in this software${d.rapid7_as_of ? ` (as of ${esc(d.rapid7_as_of)})` : ''}` : ''}</span>
+                ${a.release_ended ? `<span class="nx-heol">${esc(a.release_ended)}</span>` : ''}</div>
+            </div>`).join('')}
+        </div>
+      </div>`).join('')}
+    ${noIp ? `<p class="nx-dnote">${num(noIp)} of ${num(d.total)} hosts have no address
+        recorded in the console — the host name is still the identifier.</p>` : ''}
+    ${d.rapid7_unnamed ? `<p class="nx-dnote">Rapid7 counts ${num(d.rapid7_unnamed.total)} hosts
+        with this CVE but names ${num(d.rapid7_unnamed.named)} (its sweep keeps 1,000 names per check):
+        up to ${num(d.rapid7_unnamed.total - d.rapid7_unnamed.named)} more may be among the hosts
+        above it did not name.</p>` : ''}
+    ${d.truncated ? `<p class="nx-dnote">Showing ${num(d.shown)} of ${num(d.total)}.</p>` : ''}`;
+
+  $$('#assetlist .assetwrap').forEach((w, i) =>
+    clip(w, { height: 260, label: 'hosts', count: d.groups.filter(g => g.assets.length)[i]?.assets.length }));
+}
+
+async function renderGroups(seq) {
+  const d = await api('/api/threat-groups?' + apiParams());
+  if (seq !== renderSeq) return;   // a newer render is already in flight
+  const rangeLabel = RANGE_LABEL[d.since] || d.since;
+
+  const visible = d.groups.filter(g => revealMuted || !muted.has(g.product));
+  const shownFindings = visible.reduce((n, g) => n + g.count, 0);
+
+  $('#rowcount').textContent =
+    `${num(visible.length)} product${visible.length === 1 ? '' : 's'} · ` +
+    `${num(shownFindings)} finding${shownFindings === 1 ? '' : 's'}` +
+    (search ? ` matching "${search}", any publish date` : ` · published ${rangeLabel}`);
+
+  $('#gbody').innerHTML = visible.length ? visible.map(g => `
+    <div class="gitem" data-product="${esc(g.product)}"
+         style="${muted.has(g.product) ? 'opacity:.45' : ''}">
+      <div class="grid-row grow" role="button" tabindex="0" aria-expanded="false">
+        <div>
+          <div class="gname"><span class="caret">&#9656;</span><span class="pname">${esc(g.product)}</span></div>
+          <div class="ghead-line">${g.unattributed ? 'no product attributed · ' : ''}${esc(g.headline)}</div>
+        </div>
+        <div>${g.planes.map(pl =>
+          `<span class="plane-tag${pl === 'product' ? ' prod' : ''}">${esc(pl)}</span>`).join('')}</div>
+        <div><span class="chip ${g.confidence_cls}">
+          <span class="dot" style="background:${g.confidence_color}"></span>${esc(g.confidence_short)}</span></div>
+        <div class="num"><span class="gcount">${num(g.count)}</span></div>
+        <div class="num">${fmtEpss(g.max_epss)}</div>
+        <div class="num">${g.kev ? '<span class="kev">KEV</span>' : '—'}</div>
+        <div class="num" title="${g.hosts_is_floor ? 'At least: Rapid7 found this on more hosts than its sweep keeps names for. ' : ''}Most hosts one CVE here is on, both planes together; each finding below counts one plane">${g.hosts ? num(g.hosts) + (g.hosts_is_floor ? '+' : '') : '—'}</div>
+        <div class="num"><button class="gmute" data-mute="${esc(g.product)}"
+              title="Mute ${esc(g.product)}" aria-label="Mute ${esc(g.product)}">&times;</button></div>
+      </div>
+    </div>`).join('')
+    : '<div class="emptystate">No products match those filters.</div>';
+
+  renderMuted(d.groups);
+  clip($('#groupwrap'), { height: 620, label: 'products', count: visible.length });
+
+  $$('#gbody [data-mute]').forEach(b => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    muted.add(b.dataset.mute); saveMuted(); closeDrawer(); render();
+  }));
+  $$('#gbody .gitem').forEach(item => {
+    const head = item.querySelector('.grow');
+    const toggle = () => toggleGroup(item);
+    head.addEventListener('click', toggle);
+    head.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+    });
+  });
+}
+
+async function toggleGroup(item) {
+  const head = item.querySelector('.grow');
+  if (item.classList.contains('open')) {
+    item.classList.remove('open');
+    head.setAttribute('aria-expanded', 'false');
+    const open_ = item.querySelector('.gdetail');
+    if (open_) open_.remove();
+    return;
+  }
+  item.classList.add('open');
+  head.setAttribute('aria-expanded', 'true');
+  const detail = document.createElement('div');
+  detail.className = 'gdetail';
+  detail.innerHTML = '<div class="loading">Loading…</div>';
+  item.appendChild(detail);
+
+  const seq = renderSeq;
+  // No mute filter here: you only reach this by opening that product on purpose.
+  const d = await api('/api/threats?' + apiParams({ product: item.dataset.product, limit: 1000 }));
+  if (seq !== renderSeq || !detail.isConnected) return;  // list was re-rendered underneath us
+  const id = 'g' + (++detailSeq);
+  // The cap is said above the rows: below 1,000 of them nobody reads it.
+  detail.innerHTML = `
+    ${d.truncated ? `<div class="gnote" style="padding:8px 10px">
+        Showing the top ${num(d.shown)} of ${num(d.matched)} by score. Narrow the date range or the
+        confidence filter to see the rest.
+      </div>` : ''}
+    <div id="${id}">${d.rows.map(subRowHtml).join('')}</div>`;
+  bindRows('#' + id);
+}
+
+/* ------------------------------------------------------------- flat view */
+async function renderFlat(seq) {
+  const d = await api('/api/threats?' + apiParams({ limit: 200 }, { mutes: true }));
+  if (seq !== renderSeq) return;
+  const rangeLabel = RANGE_LABEL[d.since] || d.since;
+
+  renderMutedFlat(d.excluded);
+  $('#rowcount').textContent =
+    `${num(d.shown)} shown` +
+    (search ? ` matching "${search}", any publish date` : ` · published ${rangeLabel}`) +
+    ` · ${num(d.total)} tracked in total`;
+
+  $('#tbody').innerHTML = d.rows.length ? d.rows.map((t) => rowHtml(t, false)).join('')
+    : '<tr><td colspan="9" class="emptystate">No findings match those filters.</td></tr>';
+
+  // The flat table is capped at 200 by score. Saying so matters: without this
+  // line a product that fell off the bottom of the cap is indistinguishable
+  // from one that has no findings at all.
+  const wrap = $('#flatwrap');
+  const prior = wrap.parentNode.querySelector('.truncnote');
+  if (prior) prior.remove();
+  if (d.truncated) {
+    const note = document.createElement('div');
+    note.className = 'gnote truncnote';
+    note.style.padding = '9px 2px 0';
+    note.innerHTML = `Showing the top ${num(d.shown)} by score of ${num(d.matched)} matching findings. ` +
+      `<a href="#" id="togroup" class="src">Grouped view</a> shows every product.`;
+    wrap.parentNode.appendChild(note);
+    $('#togroup').addEventListener('click', (e) => {
+      e.preventDefault();
+      $$('.filters button[data-f="view"]').forEach(o =>
+        o.setAttribute('aria-pressed', String(o.dataset.v === 'grouped')));
+      view = 'grouped';
+      render();
+    });
+  }
+
+  clip(wrap, { height: 620, label: 'findings' });
+  bindRows('#tbody');
+}
+
+/* The flat view has no group rows to dim, so its strip reports the count the
+   server removed rather than offering "show them" in place. */
+function renderMutedFlat(excluded) {
+  const strip = $('#mutedstrip');
+  if (!muted.size) { strip.innerHTML = ''; return; }
+  strip.innerHTML = `
+    <div class="muted-strip">
+      <span class="mlabel">Muted</span>
+      ${[...muted].sort().map(name => `
+        <span class="mutechip">${esc(name)}
+          <button data-unmute="${esc(name)}" aria-label="Unmute ${esc(name)}">&times;</button>
+        </span>`).join('')}
+      <span class="mcount">
+        <b>${num(excluded || 0)}</b> finding${excluded === 1 ? '' : 's'} hidden in this range
+        &nbsp;·&nbsp;<a href="#" id="mclear" class="src">clear all</a>
+      </span>
+    </div>`;
+  $$('#mutedstrip [data-unmute]').forEach(b => b.addEventListener('click', () => {
+    muted.delete(b.dataset.unmute); saveMuted(); render();
+  }));
+  $('#mclear').addEventListener('click', (e) => {
+    e.preventDefault(); muted.clear(); revealMuted = false; saveMuted(); render();
+  });
+}
+
+async function render() {
+  const seq = ++renderSeq;
+  const grouped = view === 'grouped';
+  $('#groupwrap').hidden = !grouped;
+  $('#flatwrap').hidden = grouped;
+  await (grouped ? renderGroups(seq) : renderFlat(seq));
+}
+
+// The drawer's decision handler calls this to refresh whichever view is showing.
+const renderTable = render;
+
+/* ---------------------------------------------------- resizable split pane */
+const SPLIT_KEY = 'ew.analyst.split';
+const SPLIT_DEFAULT = 58;   // matches the 1.4fr / 1fr the other pages use
+const SPLIT_MIN = 38, SPLIT_MAX = 82;
+
+function applySplit(value) {
+  const el = $('#split');
+  const full = value === 'full';
+  el.classList.toggle('full', full);
+  if (!full) el.style.setProperty('--main', value + '%');
+  const btn = $('#widen');
+  btn.textContent = full ? 'Restore side panel' : 'Full width';
+  btn.setAttribute('aria-pressed', String(full));
+}
+
+function saveSplit(value) {
+  try { localStorage.setItem(SPLIT_KEY, String(value)); } catch (e) { /* private mode */ }
+}
+
+function loadSplit() {
+  let stored = null;
+  try { stored = localStorage.getItem(SPLIT_KEY); } catch (e) { /* private mode */ }
+  if (stored === 'full') return 'full';
+  const n = parseFloat(stored);
+  return Number.isFinite(n) ? Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, n)) : SPLIT_DEFAULT;
+}
+
+function initSplit() {
+  const el = $('#split');
+  const bar = $('#splitter');
+  let current = loadSplit();
+  applySplit(current);
+
+  const setPct = (pct) => {
+    current = Math.round(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, pct)) * 10) / 10;
+    applySplit(current);
+  };
+
+  bar.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    // Mark the drag BEFORE capturing: setPointerCapture throws on a pointer id
+    // the browser no longer considers active, and doing it first would leave
+    // the divider dead for the rest of the session.
+    bar.classList.add('dragging');
+    document.body.classList.add('resizing');
+    try { bar.setPointerCapture(e.pointerId); } catch (err) { /* capture is a nicety */ }
+  });
+  bar.addEventListener('pointermove', (e) => {
+    if (!bar.classList.contains('dragging')) return;
+    const box = el.getBoundingClientRect();
+    setPct(((e.clientX - box.left) / box.width) * 100);
+  });
+  const end = (e) => {
+    if (!bar.classList.contains('dragging')) return;
+    bar.classList.remove('dragging');
+    document.body.classList.remove('resizing');
+    try { bar.releasePointerCapture(e.pointerId); } catch (err) { /* already released */ }
+    saveSplit(current);
+  };
+  bar.addEventListener('pointerup', end);
+  bar.addEventListener('pointercancel', end);
+
+  // Double-click the divider to put it back where it started.
+  bar.addEventListener('dblclick', () => { setPct(SPLIT_DEFAULT); saveSplit(current); });
+
+  // Keyboard, so the divider is not mouse-only.
+  bar.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 6 : 2;
+    if (e.key === 'ArrowLeft')  { e.preventDefault(); setPct(current - step); saveSplit(current); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); setPct(current + step); saveSplit(current); }
+    if (e.key === 'Home')       { e.preventDefault(); setPct(SPLIT_DEFAULT); saveSplit(current); }
+  });
+
+  $('#widen').addEventListener('click', () => {
+    const full = !el.classList.contains('full');
+    const next = full ? 'full' : (typeof current === 'number' ? current : SPLIT_DEFAULT);
+    applySplit(next);
+    saveSplit(next);
+  });
+}
+
+/* A link from the KEV banner's CVE drawer (look.js): #q=CVE-...&since=all&view=flat
+   opens this page on that CVE's findings, one per plane. */
+function fromHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.get('q')) return false;
+  search = p.get('q').trim();
+  $('#q').value = search;
+  $('#qclear').hidden = !search;
+  ['since', 'view', 'plane', 'confidence', 'state'].forEach((f) => {
+    const b = $$(`.filters button[data-f="${f}"]`).find((o) => o.dataset.v === p.get(f));
+    if (!b) return;
+    $$(`.filters button[data-f="${f}"]`).forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+    if (f === 'view') view = b.dataset.v; else filters[f] = b.dataset.v;
+  });
+  return true;
+}
+
+async function loadActions() {
+  try {
+    const r = await api('/api/queue');
+    $('#qa').innerHTML = nxQueueRows(r.queue || []);
+    /* Everything open, whatever its publish date: an old KEV still needs doing.
+       The range in the header is for the tracked threats below. */
+    $('#qa-note').textContent = `${num(r.total)} open · ${num(r.p1)} P1 · ranked by the board · any publish date`;
+    clip($('#qa'), { height: 340, label: 'actions', count: (r.queue || []).length });
+  } catch (e) {
+    $('#qa').innerHTML = `<div class="emptystate panel"><b>The action queue could not be read.</b> ${esc(e.message)}</div>`;
+    $('#qa-note').textContent = '';
+  }
+}
+
+(async function () {
+  initSplit();
+  startClock('');
+  loadActions();
+  fromHash();
+  await render();
+  window.addEventListener('hashchange', () => { if (fromHash()) { closeDrawer(); render(); } });
+
+  $$('.filters button').forEach(b => b.addEventListener('click', () => {
+    const f = b.dataset.f;
+    $$(`.filters button[data-f="${f}"]`).forEach(o => o.setAttribute('aria-pressed', 'false'));
+    b.setAttribute('aria-pressed', 'true');
+    if (f === 'view') { view = b.dataset.v; } else { filters[f] = b.dataset.v; }
+    closeDrawer();
+    render();
+  }));
+
+  // Search runs server-side. Filtering the loaded rows in the browser would
+  // report "no results" for a product that exists but fell outside the cap,
+  // which is the failure this box is here to prevent.
+  let debounce;
+  const qbox = $('#q');
+  qbox.addEventListener('input', () => {
+    $('#qclear').hidden = !qbox.value;
+    clearTimeout(debounce);
+    debounce = setTimeout(() => {
+      const next = qbox.value.trim();
+      if (next === search) return;
+      search = next;
+      closeDrawer();
+      render();
+    }, 250);
+  });
+  qbox.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { qbox.value = ''; $('#qclear').hidden = true; search = ''; render(); }
+  });
+  $('#qclear').addEventListener('click', () => {
+    qbox.value = ''; $('#qclear').hidden = true; search = ''; qbox.focus(); render();
+  });
+
+  const movers = await api('/api/movers');
+  $('#movers').innerHTML = movers.length ? movers.map((m, i) => `
+    <div class="mover">
+      <div>
+        <div class="cve">${esc(m.cve_id)}</div>
+        <div class="mv">${fmtEpss(m.start)} → ${fmtEpss(m.end)}
+          <b>${m.delta >= 0 ? '+' : ''}${(m.delta * 100).toFixed(1)} pts</b> · ${m.days}d
+          · <a class="src" href="${esc(m.nvd_url || m.url)}" target="_blank" rel="noopener">NVD &#8599;</a>
+          · <a class="src" href="${esc(m.url)}" target="_blank" rel="noopener">EPSS &#8599;</a></div>
+      </div>
+      <div class="sparkwrap" id="mv${i}"></div>
+    </div>`).join('')
+    : '<div class="emptystate">EPSS history is still accumulating.</div>';
+
+  clip($('#movers'), { height: 320, label: 'movers' });
+  movers.forEach((m, i) => sparkline($('#mv' + i), m.series, {
+    h: 26, color: m.delta >= 0 ? 'var(--bad)' : 'var(--good)',
+    label: `${m.cve_id} EPSS over ${m.days} days`,
+    tipFmt: (v, d) => `${esc(m.cve_id)}<br>day ${d + 1}: EPSS ${fmtEpss(v)}`,
+  }));
+
+  const cov = await api('/api/coverage-by-site');
+  $('#coverage').innerHTML = cov.map(c => {
+    const pct = c.known ? (c.covered / c.known) * 100 : 0;
+    return `<div class="splitrow">
+      <div class="barlab"><span>${esc(c.site)}</span><b>${num(c.uncovered)} uncovered</b></div>
+      <div class="splittrack">
+        <i style="width:${pct.toFixed(1)}%;background:var(--viz)"></i>
+        <i style="flex:1;background:var(--bad)"></i>
+      </div>
+    </div>`;
+  }).join('') + `<div class="axlab" style="margin-top:9px">
+    <span><span class="swatch" style="background:var(--viz)"></span>Covered</span>
+    <span><span class="swatch" style="background:var(--bad)"></span>No scanner or agent</span></div>`;
+  // Every site the console places a host in, so a host in two sites appears
+  // twice. Placement instead of membership hid four sites entirely.
+  clip($('#coverage'), { height: 300, label: 'sites' });
+})();
+</script>
+{% endblock %}

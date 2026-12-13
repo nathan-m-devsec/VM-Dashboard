@@ -1,0 +1,39 @@
+{# Shared pieces of the new look (see static/look.css, static/look.js). #}
+{% from "_icons.html" import icon %}
+
+{# Known-exploited CVEs confirmed on our hosts: the one thing that should stop
+   someone. On the Overview and the Wall. Filled by look.js nxKevBanner(). #}
+{% macro kev_banner() -%}
+<section class="nx-alert" id="kev" aria-live="polite">
+  <button type="button" class="nx-alert-toggle" id="kev-toggle" aria-expanded="false" aria-controls="kev-body" disabled>
+    <span class="nx-kev-ico">{{ icon("alert", 22) }}</span><span class="nx-kev-ok" hidden>{{ icon("check", 22) }}</span>
+    <span id="kev-title">Checking for known-exploited CVEs on our hosts…</span>
+    <span class="nx-alert-sub" id="kev-sub"></span>
+    <span class="nx-chev">{{ icon("chevron", 20) }}</span>
+  </button>
+  <div class="nx-alert-body" id="kev-body" hidden></div>
+</section>
+{%- endmacro %}
+
+{# The accuracy check (app/jobs/accuracy_check.py), on the Wall, only when the
+   numbers below should not be taken on trust. look.js nxAccuracyBanner(). #}
+{% macro accuracy_banner() -%}
+<a class="nx-acc" id="acc-banner" href="/collection#ac-details" hidden>
+  <span class="nx-acc-word" id="acc-word"></span><span class="nx-acc-text" id="acc-text"></span>
+  <span class="nx-acc-go">Collection</span>
+</a>
+{%- endmacro %}
+
+{# A time range shown as one dropdown in the page header. The page's own row
+   of time buttons stays (hidden, marked data-nx-range) and is what the page
+   listens to: look.js nxRangeSelect() clicks the matching one. #}
+{% macro range_select(label="Published") -%}
+<label class="nx-select labelled" style="--lab:{{ 30 + (label|length) * 7 }}px"><span>{{ label }}</span>
+  <select class="nx-range" aria-label="{{ label }}"></select>
+</label>
+{%- endmacro %}
+
+{# Expand for a card whose content the page draws itself (look.js moves it). #}
+{% macro expand_tool() -%}
+<span class="nx-card-tools"><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span>
+{%- endmacro %}

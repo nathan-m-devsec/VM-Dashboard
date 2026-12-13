@@ -1,0 +1,1221 @@
+/* Exposure Wall.
+   Simulates a SOC big-screen display: commits to one dark palette and paints
+   every surface.
+
+   Colour rules that must not be broken:
+     - The three "unknown" states are one indigo family on purpose. The wall's
+       thesis is how much of the board is indigo.
+     - Every state chip carries a TEXT LABEL as well as a colour. Never colour
+       alone.
+     - --bad and --good are reserved for state. Never reused as series colours.
+*/
+
+:root {
+  --plane:#0A100F; --surface:#0F1716; --panel:#141D1C; --panel-2:#1A2524;
+  --rule:#24312F; --rule-2:#33423F;
+  --ink:#E9EFEE; --ink-2:#A5B1B0; --ink-3:#75817F;
+  --accent:#4FBEC6; --accent-dim:#2E8E96; --accent-bg:#0E2C2E;
+  /* validated for colour-vision deficiency on surface #0F1716 */
+  --bad:#E0503F; --unk-1:#B9B8E8; --unk-2:#8F8DDA; --unk-3:#6763C4;
+  --good:#2C9A69; --viz:#2E8E96;
+  /* finished with a warning: always beside the word "Warning", never alone */
+  --warn:#D9A03A;
+  --f-ui:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+
+* { box-sizing: border-box; }
+
+/* Scrollbars in the board's colours, on every page and every scroll box. Without
+   this the browser drew its default light-grey bar with white arrows down the
+   side of dark tables -- the one thing on the page that looked borrowed.
+   color-scheme also turns native controls (select lists, the page bar) dark.
+   The two standard properties cover Chrome/Edge 121+ and Firefox; the
+   ::-webkit rules are for engines that predate them (they are ignored where the
+   standard ones apply). Thin inside boxes, normal width for the page itself. */
+:root { color-scheme:dark; }
+html { scrollbar-color:var(--rule-2) transparent; }
+* { scrollbar-width:thin; }
+html { scrollbar-width:auto; }
+::-webkit-scrollbar { width:10px; height:10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--rule-2); border-radius:6px;
+                            border:2px solid transparent; background-clip:padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color:var(--ink-3); }
+
+/* Form controls do not inherit the page font by default -- the browser gives
+   them its own (Arial here). Every control with a class sets its own; this
+   catches the ones that did not (the expand carets, the mute crosses). */
+button, input, select, textarea { font-family:inherit; }
+/* A button that reads as a link: "Show them" on Intel. It had no rule at all, so
+   it rendered as the browser's own grey button. */
+.linkbtn { background:none; border:0; padding:0; margin-left:4px; cursor:pointer;
+           font:inherit; color:var(--accent); text-decoration:underline;
+           text-underline-offset:2px; }
+.linkbtn:hover { color:var(--ink); }
+.linkbtn:focus-visible { outline:2px solid var(--accent-dim); outline-offset:2px; }
+
+body { margin:0; background:var(--plane); color:var(--ink); font-family:var(--f-ui);
+       font-size:15px; line-height:1.5; -webkit-font-smoothing:antialiased; }
+
+/* ---------------------------------------------------------------- topbar */
+/* Three fixed regions: identity, navigation, clock. It used to be one flex row
+   with flex-wrap, which meant the two nav strips landed wherever they happened
+   to fit -- threat-intel pushed to the far right of row one, vuln-management on
+   the far left of row two, aligned with nothing. A grid puts both strips in the
+   same column so they line up, and keeps the clock pinned right. */
+.topbar { display:grid; grid-template-columns:auto 1fr auto; align-items:center;
+          column-gap:20px; row-gap:5px; padding:7px 18px;
+          background:var(--surface); border-bottom:1px solid var(--rule); position:sticky; top:0; z-index:40; }
+/* Fixed width, so the nav begins at the same x on every page -- letting the
+   column size to its content moved the whole tab strip sideways as you changed
+   view, the one thing a persistent bar must never do.
+
+   Stacked, not inline: the product name is long, and set on one line it would
+   push the tab strips into a third row. Two short lines sit inside the height
+   the two nav rows already occupy and cost nothing. */
+.brand { display:flex; flex-direction:column; justify-content:center; gap:1px;
+         min-width:var(--brand-w); overflow:hidden; }
+:root { --brand-w:212px; }
+.brand b { font-weight:700; font-size:15px; letter-spacing:-0.02em; line-height:1.15; }
+.brand span { font-family:var(--f-mono); font-size:9px; letter-spacing:0.1em;
+              text-transform:uppercase; color:var(--ink-3); line-height:1.35; }
+.mockbadge { font-family:var(--f-mono); font-size:10px; font-weight:600; letter-spacing:0.14em;
+             text-transform:uppercase; color:#0A100F; background:var(--unk-1);
+             padding:3px 9px; border-radius:2px; }
+.spacer { flex:1 1 auto; }
+/* The right-hand cell: CVE search, then the clock. One grid cell, so the
+   narrow-screen rule below moves both together. */
+.tbtools { display:flex; align-items:center; gap:8px; justify-self:end; }
+.tbtools .clock { margin-left:4px; }
+.tbsearch { display:inline-flex; align-items:center; gap:5px; cursor:pointer;
+            font-family:var(--f-mono); font-size:10.5px; font-weight:500; letter-spacing:.1em;
+            text-transform:uppercase; color:var(--ink-2); background:transparent;
+            border:1px solid var(--rule-2); border-radius:3px; padding:5px 8px 5px 7px; }
+.tbsearch:hover, .tbsearch[aria-current="page"] { color:var(--accent); border-color:var(--accent-dim);
+                                                   background:var(--accent-bg); }
+a.tbsearch { text-decoration:none; }   /* the AI button is a link to /chat */
+.tbsearch:focus-visible { outline:2px solid var(--accent-dim); outline-offset:2px; }
+.tbsearch svg { flex:none; }
+/* Time on top, "last run" beneath it rather than beside it: inline, the Wall's
+   "· last run 09:08" made the clock three times wider than on any other page,
+   and that width came straight out of the nav's room. */
+.clock { font-family:var(--f-mono); font-size:12px; color:var(--ink-2);
+         font-variant-numeric:tabular-nums; letter-spacing:0.04em;
+         justify-self:end; align-self:center; white-space:nowrap;
+         display:flex; flex-direction:column; align-items:flex-end; line-height:1.25; }
+.clock .ck-run { font-size:9px; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); }
+
+.tabs a { font-family:var(--f-mono); font-size:10.5px; font-weight:500; letter-spacing:0.07em;
+          text-transform:uppercase; padding:4px 11px; background:transparent; color:var(--ink-2);
+          border-right:1px solid var(--rule-2); cursor:pointer; white-space:nowrap;
+          text-decoration:none; display:block; }
+.tabs a:last-child { border-right:0; }
+/* When the strip wraps, the rows need dividing or they read as one block. */
+.tabs a { border-bottom:1px solid transparent; }
+.tabs a[aria-current="page"] { background:var(--accent-bg); color:var(--accent); }
+.tabs a:hover:not([aria-current="page"]) { color:var(--ink); }
+
+/* Two nav strips, each with its own label. The label is mono/uppercase like the
+   tabs so it reads as part of the same control, and dimmer than the tab text so
+   it never competes with the destination names.
+
+   The label sits in a fixed-width column so both strips begin at the same x.
+   Ragged starts were the thing that made the bar look accidental rather than
+   designed. */
+.topnav { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.tabgroup { display:grid; grid-template-columns:var(--tglabel-w) auto; align-items:center;
+            column-gap:10px; min-width:0; }
+:root { --tglabel-w:112px; }
+
+/* Breakpoints come AFTER the base rules above: same specificity, so source
+   order decides, and declaring them earlier meant --tglabel-w and the column
+   template were quietly overridden right back at every width. */
+/* Wide screens: the strips share one row -- WHEN THEY FIT, which is measured
+   (fitNav() in wall.js sets .navrow), not guessed from a breakpoint.
+
+   Stacked, they leave ~450px of empty bar between the nav and the clock while
+   costing two more rows of height -- and the bar is sticky, so that height comes
+   out of the working surface on every page. One row is worth having.
+
+   It used to be @media (min-width:1860px), and that number was wrong twice. It
+   was 1640 until Software was added; then 1860, measured with a bare clock --
+   but the Wall's clock carries "last run 09:08" (1,988px needed) and the CVE
+   search button added ~80px more (2,066px on the Wall). Each time, between the
+   breakpoint and the real width, the strips wrapped INSIDE themselves: tabs
+   over ragged rows, which reads as a broken control. Stacking is the designed
+   fallback and looks intentional; wrapping mid-strip never does. Measuring
+   makes a new tab, label or button impossible to get wrong.
+
+   Only above the narrow layout below, which is CSS's alone. */
+@media (min-width:1181px) {
+  /* In one row the brand takes its text's width (~150px), not the fixed 212px
+     that keeps the stacked strips aligned page to page -- that 60px is the
+     difference between one row and three at 1920 wide. The brand is identical
+     on every page, so its natural width is just as steady. */
+  .topbar.navrow { --brand-w:0; }
+  .topbar.navrow .topnav { flex-direction:row; align-items:center; gap:14px; }
+  .topbar.navrow .tabgroup { column-gap:12px; }
+  /* 1px a side on 14 tabs is 28px: invisible, and the margin that keeps the
+     Wall (widest right side: AI, CVE, clock + last run) on one row at 1920. */
+  .topbar.navrow .tabs a { padding-left:10px; padding-right:10px; }
+}
+
+@media (max-width:1180px) {
+  /* Identity and clock share the top line; the nav takes the full width below
+     it. The two strips stay aligned with each other, which is the whole point. */
+  :root { --tglabel-w:106px; --brand-w:0; }
+  .topbar { grid-template-columns:auto 1fr; }
+  .topnav { grid-column:1 / -1; }
+  .tbtools { grid-column:2; grid-row:1; }
+}
+@media (max-width:720px) {
+  /* No room for a label column: the label sits above its own strip instead. */
+  :root { --tglabel-w:auto; --brand-w:0; }
+  .topbar { padding:10px 14px; }
+  .tabgroup { grid-template-columns:minmax(0,1fr); row-gap:4px; }
+  .tglabel { text-align:left; }
+}
+.tglabel { font-family:var(--f-mono); font-size:9.5px; font-weight:600; letter-spacing:.13em;
+           text-transform:uppercase; color:var(--ink-3); white-space:nowrap; text-align:right; }
+/* justify-self:start stops the strip stretching to fill the column, so the tabs
+   keep their natural width and the row does not look like a broken table. */
+.tabs { display:flex; border:1px solid var(--rule-2); border-radius:3px; overflow:hidden;
+        justify-self:start; max-width:100%; flex-wrap:wrap; }
+
+/* ---------------------------------------------------------------- shared */
+.tile { background:var(--surface); border:1px solid var(--rule); padding:16px 18px 18px;
+        display:flex; flex-direction:column; min-width:0; }
+/* The tile may shrink; so may what is in it. Without this a flex item sized by
+   its content -- a run command, a long unbroken string -- sets a floor the tile
+   cannot go below, and the overflow lands on the page rather than inside the
+   thing that is too wide. */
+.tile > * { min-width:0; }
+.tile-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap;
+             padding-bottom:12px; margin-bottom:14px; border-bottom:1px solid var(--rule); }
+.tile-head h2 { margin:0; font-family:var(--f-mono); font-size:11px; font-weight:600;
+                letter-spacing:0.14em; text-transform:uppercase; color:var(--ink-2); }
+.tile-head h2 { white-space:nowrap; }
+/* Wraps rather than nowrap. Most of these are short labels ("6 OPEN · 6 P1")
+   that will never reach a second line anyway; the ones that are full sentences
+   -- the Freshness runbook note is 540px of it -- were setting a width floor
+   the page could not get under. The row itself already wraps. */
+.tile-note { font-family:var(--f-mono); font-size:10.5px; letter-spacing:0.06em;
+             color:var(--ink-3); text-transform:uppercase;
+             white-space:normal; overflow-wrap:anywhere; max-width:100%; }
+
+.chip { font-family:var(--f-mono); font-size:10.5px; font-weight:500; letter-spacing:0.03em;
+        padding:2px 7px; border-radius:2px; white-space:nowrap;
+        display:inline-flex; align-items:center; gap:5px; }
+.dot { width:7px; height:7px; border-radius:50%; flex:none; }
+.c-bad{background:rgba(224,80,63,.14);color:#F08978}
+.c-unk1{background:rgba(185,184,232,.14);color:var(--unk-1)}
+.c-unk2{background:rgba(143,141,218,.14);color:var(--unk-2)}
+.c-unk3{background:rgba(103,99,196,.16);color:#9793DE}
+.c-good{background:rgba(44,154,105,.14);color:#4FB98A}
+.c-plain{background:var(--panel-2);color:var(--ink-2)}
+.c-acc{background:var(--accent-bg);color:var(--accent)}
+
+.pri { font-family:var(--f-mono); font-size:11px; font-weight:600; padding:1px 6px; border-radius:2px; }
+.p1{background:var(--bad);color:#14100F} .p2{background:rgba(224,80,63,.18);color:#F08978}
+.p3{background:var(--panel-2);color:var(--ink-2)}
+
+.hero { font-weight:700; font-size:clamp(2.2rem,4.6vw,3.2rem); line-height:.95;
+        letter-spacing:-0.04em; margin:2px 0; }
+.hero small { font-size:.42em; font-weight:600; color:var(--ink-3); letter-spacing:-0.01em; }
+.herosub { font-size:13px; color:var(--ink-2); margin:0 0 14px; }
+.herosub b { color:var(--ink); font-weight:600; }
+
+.bars { display:flex; flex-direction:column; gap:7px; }
+.barrow { display:grid; gap:3px; }
+.barlab { display:flex; justify-content:space-between; gap:10px; font-family:var(--f-mono);
+          font-size:11px; color:var(--ink-2); letter-spacing:.02em; }
+/* Real site names run to "Internal - Demo Directory Servers - Example Network".
+   The label gives way; the number it is labelling never does. */
+.barlab > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.barlab b { color:var(--ink); font-variant-numeric:tabular-nums; font-weight:600;
+            flex:0 0 auto; }
+.bartrack { height:9px; background:var(--panel-2); border-radius:2px; overflow:hidden; }
+.barfill { height:100%; border-radius:2px; }
+.barrow:hover .barfill { filter:brightness(1.18); }
+/* sparkline(): the chart and its last-point dot. The old look draws the dot in
+   the SVG; the page dot is the new look's (look.css), hidden here. */
+.spark { position:relative; }
+.spark-dot { display:none; }
+.axlab { display:flex; justify-content:space-between; font-family:var(--f-mono); font-size:10px;
+         letter-spacing:.06em; color:var(--ink-3); margin-top:3px; }
+.swatch { width:9px; height:9px; border-radius:2px; display:inline-block; margin-right:7px; }
+
+.splitrow { margin-bottom:11px; } .splitrow:last-child { margin-bottom:0; }
+.splittrack { display:flex; height:11px; gap:2px; border-radius:2px; overflow:hidden; }
+.splittrack i { display:block; height:100%; }
+
+.stats { display:flex; flex-direction:column; }
+.statrow { display:flex; align-items:baseline; justify-content:space-between; gap:12px;
+           padding:9px 0; border-bottom:1px solid var(--rule); }
+.statrow:last-child { border-bottom:0; }
+.statlab { font-size:13.5px; color:var(--ink-2); }
+.statval { font-family:var(--f-mono); font-size:22px; font-weight:600;
+           font-variant-numeric:tabular-nums; letter-spacing:-0.01em; }
+.statval.alert { color:var(--bad); } .statval.ok { color:var(--ink-3); }
+
+/* The bar is sticky, so every pixel it takes is a pixel the working surface
+   never gets back on any screen. Both were trimmed together. */
+.view { padding:12px 16px 16px; }
+
+/* A standing condition, not a fault: shown on Freshness while EW_AUTO_REFRESH
+   is off. The accent rather than --bad, which is reserved for state -- the
+   ages it causes go red on their own when they are actually stale. */
+/* Visually hidden, still read aloud -- the page <h1> in base.html. Not
+   display:none, which would hide it from screen readers too. */
+.vh { position:absolute; width:1px; height:1px; margin:-1px; padding:0; border:0;
+      overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+
+/* ---------------------------------------------------------------- wall grid */
+.wallgrid { display:grid; gap:14px; grid-template-columns:1fr; }
+@media (min-width:960px) {
+  .wallgrid { grid-template-columns:1.3fr 1fr 1fr;
+    grid-template-areas:
+      "queue  answer aiwatch"
+      "queue  intake feed"
+      "blind  unwired feed"
+      "caught caught caught"; }
+  .w-queue{grid-area:queue} .w-answer{grid-area:answer} .w-aiwatch{grid-area:aiwatch}
+  .w-intake{grid-area:intake} .w-blind{grid-area:blind} .w-unwired{grid-area:unwired}
+  .w-feed{grid-area:feed} .w-caught{grid-area:caught}
+}
+
+.queue { display:flex; flex-direction:column; }
+.qrow { display:grid; grid-template-columns:auto 1fr auto; gap:12px; align-items:center;
+        padding:11px 0; border-bottom:1px solid var(--rule); }
+.qrow:last-child { border-bottom:0; }
+.qrow.hot { animation:pulse 2.4s ease-in-out infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.72} }
+.qtitle { font-weight:600; font-size:14.5px; letter-spacing:-0.005em; }
+.qmeta { font-family:var(--f-mono); font-size:11px; color:var(--ink-3); letter-spacing:.04em; margin-top:2px; }
+.qage { font-family:var(--f-mono); font-size:13px; color:var(--ink-2);
+        font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
+.qage b { color:var(--bad); font-weight:600; }
+.closure { margin-top:auto; padding-top:14px; border-top:1px solid var(--rule);
+           display:flex; gap:26px; flex-wrap:wrap; }
+.closure div { display:flex; flex-direction:column; gap:1px; }
+.closure span { font-family:var(--f-mono); font-size:10px; letter-spacing:.1em;
+                text-transform:uppercase; color:var(--ink-3); }
+.closure b { font-family:var(--f-mono); font-size:17px; font-weight:600;
+             font-variant-numeric:tabular-nums; color:var(--ink); }
+.closure b.warnfig { color:var(--bad); }
+
+.planes { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.plane { min-width:0; }
+.plane .plab { font-family:var(--f-mono); font-size:10px; letter-spacing:.11em;
+               text-transform:uppercase; color:var(--ink-3); margin-bottom:2px; }
+.plane .pfig { font-weight:700; font-size:clamp(1.8rem,3.6vw,2.5rem); line-height:1; letter-spacing:-0.035em; }
+.plane .pfig small { font-size:.4em; color:var(--ink-3); font-weight:600; }
+.plane .pfig.low { color:var(--bad); }
+.plane .pnote { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); margin-top:2px; }
+
+.feeds { display:flex; flex-direction:column; }
+.feedrow { display:grid; grid-template-columns:1fr auto auto; gap:10px; align-items:center;
+           padding:6.5px 0; border-bottom:1px solid var(--rule); font-size:12.5px; }
+.feedrow:last-child { border-bottom:0; }
+.feedrow span.t { font-family:var(--f-mono); font-size:11px; color:var(--ink-3);
+                  font-variant-numeric:tabular-nums; }
+.led { width:8px; height:8px; border-radius:50%; }
+.led-ok{background:var(--good)} .led-bad{background:var(--bad);box-shadow:0 0 0 3px rgba(224,80,63,.18)}
+/* Not configured: neither healthy nor failing. Hollow, so it differs from the
+   other two by SHAPE as well as colour -- the board's rule that no state relies
+   on colour alone. */
+.led-off{background:transparent;box-shadow:inset 0 0 0 1.5px var(--ink-3)}
+.feedrow.stale, .feedrow.stale span.t { color:var(--bad); }
+
+.intakebar { display:flex; height:14px; gap:2px; border-radius:2px; overflow:hidden; margin:2px 0 12px; }
+.intakebar i { display:block; height:100%; }
+.miglegend { display:flex; flex-direction:column; gap:6px; }
+.miglegend div { display:flex; justify-content:space-between; gap:12px; align-items:center;
+                 font-size:12.5px; color:var(--ink-2); }
+.miglegend b { font-family:var(--f-mono); font-size:13px; color:var(--ink); font-variant-numeric:tabular-nums; }
+
+/* caught rows */
+.caught { display:flex; flex-direction:column; }
+.caughtrow { display:grid; grid-template-columns:auto 1fr auto; gap:14px; align-items:start;
+             padding:12px 0; border-bottom:1px solid var(--rule); }
+.caughtrow:last-child { border-bottom:0; }
+/* Intel: titles line up whatever the first column's chip says. */
+.caughtrow.flagcol { grid-template-columns:140px minmax(0, 1fr) auto; }
+.caughtrow.flagcol > div:first-child { white-space:normal !important; }
+.caughtrow .ct { font-weight:600; font-size:14px; }
+.caughtrow .cw { font-size:12.5px; color:var(--ink-2); margin-top:3px; }
+.caughtrow .cr { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3);
+                 letter-spacing:.05em; margin-top:5px; }
+.caughtrow .cr b { color:var(--accent); font-weight:500; }
+.caughtrow a { color:inherit; text-decoration:none; }
+.caughtrow a:hover .ct { color:var(--accent); }
+
+/* ---------------------------------------------------------------- tables */
+.tablewrap { overflow-x:auto; }
+table.grid { width:100%; border-collapse:collapse; }
+table.grid.wide { min-width:820px; }
+table.grid th { font-family:var(--f-mono); font-size:10px; font-weight:600; letter-spacing:.12em;
+                text-transform:uppercase; color:var(--ink-3); text-align:left;
+                padding:0 12px 9px 0; border-bottom:1px solid var(--rule-2); white-space:nowrap; }
+table.grid td { padding:10px 12px 10px 0; border-bottom:1px solid var(--rule);
+                font-size:13.5px; vertical-align:middle; color:var(--ink-2); }
+table.grid tr:last-child td { border-bottom:0; }
+.vname { font-weight:600; color:var(--ink); }
+.vmono { font-family:var(--f-mono); font-size:11.5px; color:var(--ink-3);
+         letter-spacing:.03em; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.vwhat { color:var(--ink-2); font-size:13px; }
+.tier { font-family:var(--f-mono); font-size:10.5px; font-weight:600; padding:2px 7px; border-radius:2px; }
+.t1{background:rgba(224,80,63,.16);color:#F08978} .t2{background:rgba(143,141,218,.15);color:var(--unk-2)}
+.t3{background:var(--panel-2);color:var(--ink-3)}
+tr.norow td { color:var(--ink-2); }
+tr.norow td.vname { color:var(--bad); }
+
+/* dropped list */
+.dropped { display:flex; flex-direction:column; }
+.droprow { display:grid; grid-template-columns:1fr auto auto; gap:14px; align-items:center;
+           padding:11px 0; border-bottom:1px solid var(--rule); }
+.droprow:last-child { border-bottom:0; }
+.droprow .dt { font-weight:600; font-size:13.5px; }
+.droprow .dt a { color:inherit; text-decoration:none; }
+.droprow .dt a:hover { color:var(--accent); }
+.droprow .dr { font-family:var(--f-mono); font-size:11px; color:var(--ink-3);
+               margin-top:3px; letter-spacing:.04em; }
+.ovr { font-family:var(--f-mono); font-size:10px; letter-spacing:.08em; text-transform:uppercase;
+       background:var(--panel); border:1px solid var(--rule-2); color:var(--ink-2);
+       padding:4px 9px; border-radius:2px; cursor:pointer; }
+.ovr:hover { border-color:var(--accent-dim); color:var(--accent); }
+.ovr[data-done="1"] { background:var(--accent-bg); border-color:var(--accent-dim); color:var(--accent); }
+.ovr:disabled { cursor:default; opacity:.85; }
+
+/* referrals */
+.refs { display:flex; flex-direction:column; }
+.refrow { display:grid; grid-template-columns:1fr auto auto; gap:14px; align-items:center;
+          padding:11px 0; border-bottom:1px solid var(--rule); }
+.refrow:last-child { border-bottom:0; }
+.refrow .rt { font-weight:600; font-size:14px; }
+.refrow .rm { font-family:var(--f-mono); font-size:11px; color:var(--ink-3); margin-top:3px; letter-spacing:.04em; }
+
+.cols { display:grid; gap:14px; grid-template-columns:1fr; }
+/* Grid children default to min-width:auto, so they refuse to shrink below their
+   content. A wide table inside a column therefore pushed the whole grid past the
+   viewport instead of scrolling inside its own .tablewrap -- Intake ran to
+   1894px in a 1440px window. Letting the columns shrink puts the scroll back
+   where it belongs: on the table, not the page. */
+.cols > * { min-width:0; }
+@media (min-width:940px) { .cols.two { grid-template-columns:1fr 1fr; } }
+@media (min-width:940px) { .cols.wide { grid-template-columns:1.4fr 1fr; } }
+
+/* ------------------------------------------------- resizable analyst split */
+/* Tracked threats is the working surface; the two side tiles are reference.
+   The divider drags, and "full width" moves the side tiles underneath rather
+   than hiding them - nothing on the board should vanish without saying so. */
+.splitter { display:none; }
+@media (min-width:940px) {
+  .cols.split { grid-template-columns:minmax(0, var(--main, 58%)) 6px minmax(0, 1fr); }
+  .splitter { display:block; position:relative; cursor:col-resize; }
+  .splitter::before { content:''; position:absolute; top:2px; bottom:2px; left:2px; right:2px;
+                      background:var(--rule); border-radius:3px; transition:background .12s ease; }
+  .splitter:hover::before, .splitter.dragging::before { background:var(--accent-dim); }
+  .splitter:focus-visible { outline:none; }
+  .splitter:focus-visible::before { background:var(--accent); }
+  .cols.split.full { grid-template-columns:1fr; }
+  .cols.split.full > .splitter { display:none; }
+  .cols.split.full > .side { flex-direction:row; align-items:flex-start; }
+  .cols.split.full > .side > .tile { flex:1 1 0; min-width:0; }
+}
+/* While dragging, stop the pointer selecting table text under the cursor. */
+body.resizing { user-select:none; cursor:col-resize; }
+
+.widenbtn { font-family:var(--f-mono); font-size:10px; letter-spacing:.08em; text-transform:uppercase;
+            background:var(--surface); border:1px solid var(--rule-2); color:var(--ink-3);
+            padding:3px 8px; border-radius:2px; cursor:pointer; white-space:nowrap; }
+.widenbtn:hover { color:var(--accent); border-color:var(--accent-dim); }
+
+/* ---------------------------------------------------------------- analyst */
+.filters { display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:0 0 14px; }
+.filters button { font-family:var(--f-mono); font-size:11px; letter-spacing:.06em; text-transform:uppercase;
+                  background:var(--surface); border:1px solid var(--rule-2); color:var(--ink-2);
+                  padding:5px 11px; border-radius:2px; cursor:pointer; }
+/* Both bars, one rule. This was scoped to .filters alone, so every control on
+   the vuln-management pages -- which use .vmbar -- set aria-pressed correctly
+   and then looked identical whether it was on or off. */
+.filters button[aria-pressed="true"],
+.vmbar button[aria-pressed="true"] { background:var(--accent-bg); border-color:var(--accent-dim); color:var(--accent); }
+.filters .flabel { font-family:var(--f-mono); font-size:10.5px; letter-spacing:.12em;
+                   text-transform:uppercase; color:var(--ink-3); margin-right:2px; }
+table.threats { border-collapse:collapse; width:100%; min-width:960px; }
+table.threats thead th { font-family:var(--f-mono); font-size:10px; font-weight:600; letter-spacing:.12em;
+                         text-transform:uppercase; color:var(--ink-3); text-align:left;
+                         padding:0 12px 9px 0; border-bottom:1px solid var(--rule-2); white-space:nowrap; }
+table.threats tbody tr { border-bottom:1px solid var(--rule); cursor:pointer; }
+table.threats tbody tr:hover { background:var(--panel); }
+table.threats tbody tr[aria-selected="true"] { background:var(--accent-bg); }
+table.threats tbody td { padding:11px 12px 11px 0; vertical-align:middle; font-size:13.5px; }
+td.num { font-family:var(--f-mono); font-variant-numeric:tabular-nums; font-size:12.5px; white-space:nowrap; }
+.tname { font-weight:600; }
+.tprod { font-family:var(--f-mono); font-size:11px; color:var(--ink-3); letter-spacing:.03em; margin-top:2px; }
+.delta-up{color:var(--bad)} .delta-flat{color:var(--ink-3)}
+.kev { font-family:var(--f-mono); font-size:10.5px; font-weight:600; color:var(--bad); }
+.plane-tag { font-family:var(--f-mono); font-size:10px; letter-spacing:.08em; text-transform:uppercase;
+             padding:1px 6px; border-radius:2px; background:var(--panel-2); color:var(--ink-3); }
+.plane-tag.prod { background:rgba(224,80,63,.13); color:#F08978; }
+
+.side { display:flex; flex-direction:column; gap:14px; min-width:0; }
+.movers { display:flex; flex-direction:column; }
+.mover { display:grid; grid-template-columns:1fr 78px; gap:12px; align-items:center;
+         padding:10px 0; border-bottom:1px solid var(--rule); }
+.mover:last-child { border-bottom:0; }
+.mover .cve { font-family:var(--f-mono); font-size:12px; letter-spacing:.02em; }
+.mover .mv { font-family:var(--f-mono); font-size:11px; color:var(--ink-3);
+             font-variant-numeric:tabular-nums; margin-top:2px; }
+.mover .mv b { color:var(--bad); font-weight:600; }
+
+/* ---------------------------------------------------------------- drawer */
+.drawer { position:fixed; inset:0 0 0 auto; width:min(520px,100%); background:var(--surface);
+          border-left:1px solid var(--rule-2); z-index:60; padding:20px 22px 40px; overflow-y:auto;
+          transform:translateX(100%); transition:transform .22s ease; box-shadow:-18px 0 40px rgba(0,0,0,.45); }
+.drawer.open { transform:translateX(0); }
+.drawer h3 { font-size:19px; font-weight:700; letter-spacing:-0.02em; margin:10px 0 4px; }
+.dclose { background:transparent; border:1px solid var(--rule-2); color:var(--ink-2);
+          font-family:var(--f-mono); font-size:11px; letter-spacing:.1em; text-transform:uppercase;
+          padding:5px 11px; cursor:pointer; border-radius:2px; }
+.dl { display:grid; grid-template-columns:128px 1fr; gap:8px 14px; margin:16px 0 0; font-size:13.5px; }
+.dl dt { font-family:var(--f-mono); font-size:10.5px; letter-spacing:.1em; text-transform:uppercase;
+         color:var(--ink-3); padding-top:3px; }
+.dl dd { margin:0; color:var(--ink-2); }
+.dsec { margin-top:22px; padding-top:16px; border-top:1px solid var(--rule); }
+.dsec h4 { font-family:var(--f-mono); font-size:10.5px; font-weight:600; letter-spacing:.12em;
+           text-transform:uppercase; color:var(--ink-3); margin:0 0 10px; }
+.dsec p { margin:0 0 10px; font-size:13.5px; color:var(--ink-2); }
+.dsec a { color:var(--accent); }
+.evid { display:flex; flex-direction:column; gap:6px; }
+.evid div { display:flex; justify-content:space-between; gap:12px; font-size:13px;
+            padding:6px 9px; background:var(--panel); border-left:2px solid var(--rule-2); }
+.evid span:last-child { font-family:var(--f-mono); font-size:12px; color:var(--ink); font-variant-numeric:tabular-nums; }
+.advisory-note { font-family:var(--f-mono); font-size:10.5px; letter-spacing:.06em;
+                 text-transform:uppercase; color:var(--ink-3); margin-top:14px; }
+.scrim { position:fixed; inset:0; background:rgba(5,9,9,.55); z-index:50; opacity:0;
+         pointer-events:none; transition:opacity .22s ease; }
+.scrim.open { opacity:1; pointer-events:auto; }
+
+.sparkwrap { position:relative; }
+svg { display:block; overflow:visible; }
+.tooltip { position:fixed; pointer-events:none; background:var(--panel-2); border:1px solid var(--rule-2);
+           padding:6px 9px; font-family:var(--f-mono); font-size:11px; color:var(--ink);
+           border-radius:3px; z-index:90; opacity:0; transition:opacity .1s; white-space:nowrap; }
+.tooltip.on { opacity:1; }
+
+.footnote { padding:22px 20px 40px; font-family:var(--f-mono); font-size:10.5px; line-height:1.7;
+            letter-spacing:.04em; color:var(--ink-3); border-top:1px solid var(--rule); margin-top:16px; }
+.footnote b { color:var(--ink-2); font-weight:600; }
+.footnote a { color:var(--ink-2); }
+
+/* The footnote is collapsed by default -- see the comment in base.html. These
+   rules only dress the native disclosure; none of the behaviour is ours, which
+   is the reason for using <details> rather than building a panel. */
+.fnote > summary { cursor:pointer; display:flex; align-items:center; gap:7px;
+                   width:max-content; padding:3px 0; color:var(--ink-3);
+                   /* The default triangle sits at a different size and colour in
+                      every engine, so it is replaced by the ::before below. */
+                   list-style:none; }
+.fnote > summary::-webkit-details-marker { display:none; }
+/* A drawn chevron, not a glyph: a 9px ▸ read as a stray bit of punctuation in
+   front of the label. Borders take currentColor, so it follows the hover state
+   below, which the glyph's fixed colour did not. */
+.fnote > summary::before { content:""; flex:none; width:6px; height:6px; margin:0 2px 0 1px;
+                           border:solid currentColor; border-width:0 1.5px 1.5px 0;
+                           transform:translateY(0) rotate(-45deg); transition:transform .12s ease; }
+/* Lifted a pixel: pointing down, the drawn corner sits below the text's centre. */
+.fnote[open] > summary::before { transform:translateY(-1.5px) rotate(45deg); }
+.fnote > summary:hover { color:var(--ink-2); }
+.fnote > summary:focus-visible { outline:2px solid var(--accent-dim); outline-offset:3px; }
+/* Space only once it is open, so a closed footer costs one line. */
+.fnote[open] > summary { margin-bottom:10px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fnote > summary::before { transition:none; }
+}
+
+/* Three different things were all wearing .loading: work in progress, a finished
+   query with no results, and a panel waiting for the reader to pick something.
+   They rendered identically, so "still fetching" and "nothing there" were
+   indistinguishable -- the exact confusion this board refuses to allow anywhere
+   else. One class each.
+
+   .loading also SHOUTS (uppercase mono), which suits the word "Loading" and not
+   a sentence: "Select a vendor to see what named it." became
+   "SELECT A VENDOR TO SEE WHAT NAMED IT." */
+.loading { font-family:var(--f-mono); font-size:11px; letter-spacing:.1em;
+           text-transform:uppercase; color:var(--ink-3); padding:18px 0; }
+/* Work actually in flight. The pulse is the only honest difference between this
+   and a settled empty state at a glance. */
+.loading { animation:loadpulse 1.6s ease-in-out infinite; }
+@keyframes loadpulse { 50% { opacity:.55; } }
+
+/* A finished query that found nothing. Sentence case, because it is a sentence,
+   and no pulse, because nothing is happening. */
+.emptystate { font-size:12.5px; line-height:1.6; color:var(--ink-3); padding:16px 0; }
+
+/* The roomier form, for a whole panel or an empty table rather than one line in
+   a list. Came from the VM side, where an empty state has to say what happened
+   AND what to do about it -- "No Rapid7 data cached" means nothing without
+   "nothing has been fetched, so this is empty rather than reporting zero".
+   Promoted here so both halves state absence the same way. */
+.emptystate.panel, .failstate.panel { text-align:center; padding:26px 0; border-left:0; }
+.emptystate.panel b, .failstate.panel b { display:block; font-size:12.5px; font-weight:600;
+                                          margin-bottom:5px; }
+.emptystate.panel b { color:var(--ink-2); }
+.failstate.panel b { color:var(--bad); }
+.emptystate.panel .hint, .failstate.panel .hint { display:block; font-size:11.5px;
+                                                  line-height:1.6; color:var(--ink-3);
+                                                  max-width:62ch; margin:6px auto 0; }
+
+/* Waiting for the reader to act. Marked with the accent rule so it reads as an
+   invitation rather than as an absence -- there is nothing wrong here. */
+.prompt { font-size:12.5px; line-height:1.6; color:var(--ink-2); padding:12px 0 12px 11px;
+          border-left:2px solid var(--accent-dim); }
+
+/* A load that FAILED. It wore .loading before, which was survivable while that
+   class was static -- but .loading now pulses to show work in progress, so a
+   dead tile sat there animating as though it were still trying. An error must
+   look settled and must look like an error. */
+.failstate { font-size:12.5px; line-height:1.6; color:var(--bad); padding:16px 0 16px 11px;
+             border-left:2px solid var(--bad); }
+td.emptystate, td.prompt { padding-left:0; border-left:0; }
+
+/* ---------------------------------------------------------------- source links
+   Everything on this board is meant to be checkable. A link is the difference
+   between citing a source and claiming to have one.
+
+   Headlines stay headlines. The source link sits UNDER the headline, in the
+   mono meta line, as the identifier it points at (a CVE id, a feed name).
+   Default browser link styling - blue and underlined - is unreadable on this
+   palette, so every anchor is reset first and opts back in via .src. Do not
+   rely on a later rule to undo it: a stale cached stylesheet then renders the
+   whole board blue. */
+a { color: inherit; text-decoration: none; }
+
+.src { color:var(--accent-dim); text-decoration:none; white-space:nowrap; }
+.src:hover, .src:focus-visible { color:var(--accent); text-decoration:underline; }
+
+.linkrow { display:flex; flex-wrap:wrap; gap:7px; }
+.srcchip { font-family:var(--f-mono); font-size:10.5px; letter-spacing:.06em;
+           text-transform:uppercase; padding:5px 10px; border-radius:2px;
+           background:var(--panel); border:1px solid var(--rule-2);
+           color:var(--ink-2); white-space:nowrap; }
+.srcchip:hover { border-color:var(--accent-dim); color:var(--accent); }
+
+/* Whole-row links (a dropped item, a caught story) take the row's own colour. */
+.caughtrow a:hover .ct, .droprow .dt a:hover, .refrow a:hover { color:var(--accent); }
+
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+[hidden] { display:none !important; }
+@media (prefers-reduced-motion:reduce) { *{transition:none!important;animation:none!important} }
+
+/* ---------------------------------------------------------------- expandable panels
+   Long lists (advisory feeds vs estate, the action queue, dropped items) must
+   not run off the tile or get silently cut. They collapse to a readable height
+   with their own scroll, and say how many rows are hidden - a truncated list
+   that does not admit it is truncated is the same class of lie as the rest of
+   this board is built to avoid. */
+.clip { position:relative; overflow-y:auto; overflow-x:hidden; transition:max-height .18s ease; }
+.clip.collapsed { max-height:var(--clip-height,320px); }
+/* Expanded means FLATTENED, not "a taller scrollbox". At 70vh this turned a
+   5,000px list into a 756px nested scroll area inside a scrolling page, so
+   "Show all 60 items" showed about nine and hid the rest behind a second
+   scrollbar most people never find. */
+.clip.expanded { max-height:none; overflow:visible; }
+
+.cliptoggle { margin-top:10px; align-self:flex-start; font-family:var(--f-mono); font-size:10px;
+              letter-spacing:.1em; text-transform:uppercase; background:var(--panel);
+              border:1px solid var(--rule-2); color:var(--ink-2); padding:5px 11px;
+              border-radius:2px; cursor:pointer; }
+.cliptoggle:hover { border-color:var(--accent-dim); color:var(--accent); }
+
+/* ---------------------------------------------------------------- decision controls */
+.dlabel { display:block; font-family:var(--f-mono); font-size:10px; letter-spacing:.1em;
+          text-transform:uppercase; color:var(--ink-3); margin:4px 0 6px; }
+.dinput { width:100%; background:var(--panel); border:1px solid var(--rule-2); color:var(--ink);
+          font-family:var(--f-ui); font-size:13px; padding:8px 10px; border-radius:2px;
+          resize:vertical; }
+.dinput:focus { outline:none; border-color:var(--accent-dim); }
+.dmsg { font-family:var(--f-mono); font-size:11px; color:var(--accent); margin-top:10px; min-height:1em; }
+
+.state-tag { font-family:var(--f-mono); font-size:10px; letter-spacing:.08em; text-transform:uppercase;
+             padding:1px 6px; border-radius:2px; margin-left:6px; }
+.state-accepted { background:rgba(185,184,232,.16); color:var(--unk-1); }
+.state-closed   { background:rgba(44,154,105,.14); color:#4FB98A; }
+.state-overdue  { background:var(--bad); color:#14100F; }
+
+/* ---------------------------------------------------------------- buttons
+   Explicit classes rather than relying on `.dactions button`, so a button
+   always looks like one wherever it is injected. Accept and Close are weighted
+   differently on purpose: accepting risk is the consequential choice and
+   should not look identical to dismissing a row.
+   Note --bad/--good stay reserved for CONFIDENCE state and are not used here. */
+.btn { font-family:var(--f-mono); font-size:11px; font-weight:500; letter-spacing:.08em;
+       text-transform:uppercase; padding:8px 14px; border-radius:2px; cursor:pointer;
+       border:1px solid var(--rule-2); background:var(--panel); color:var(--ink-2);
+       transition:border-color .12s ease, color .12s ease, background .12s ease; }
+.btn:hover:not(:disabled) { border-color:var(--accent-dim); color:var(--accent);
+                            background:var(--panel-2); }
+.btn:disabled { opacity:.5; cursor:default; }
+.btn-primary { background:var(--accent-bg); border-color:var(--accent-dim); color:var(--accent); }
+.btn-primary:hover:not(:disabled) { background:var(--accent-dim); color:var(--plane);
+                                    border-color:var(--accent); }
+.btn-quiet { background:transparent; color:var(--ink-3); }
+
+/* ---------------------------------------------- analyst: search and muting */
+.searchbar { display:flex; gap:8px; align-items:center; padding:0 0 14px; flex-wrap:wrap; }
+.searchbox { position:relative; flex:1; min-width:220px; max-width:380px; }
+.searchbox input { width:100%; font-family:var(--f-mono); font-size:12px; letter-spacing:.03em;
+                   background:var(--panel); border:1px solid var(--rule); color:var(--ink);
+                   border-radius:5px; padding:7px 28px 7px 10px; }
+.searchbox input:focus { outline:none; border-color:var(--accent-dim); background:var(--panel-2); }
+.searchbox input::placeholder { color:var(--ink-3); }
+.searchbox .sclear { position:absolute; right:4px; top:50%; transform:translateY(-50%);
+                     background:none; border:0; color:var(--ink-3); cursor:pointer;
+                     font-size:15px; line-height:1; padding:2px 6px; }
+.searchbox .sclear:hover { color:var(--ink); }
+
+/* Muted products. The hidden count is never optional: a filter that conceals
+   its own effect is the one place the board would be lying to the analyst. */
+.muted-strip { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:9px 11px;
+               margin:0 0 14px; background:var(--panel); border:1px solid var(--rule);
+               border-left:2px solid var(--unk-2); border-radius:5px; }
+.muted-strip .mlabel { font-family:var(--f-mono); font-size:10.5px; letter-spacing:.12em;
+                       text-transform:uppercase; color:var(--ink-3); }
+.mutechip { display:inline-flex; align-items:center; gap:6px; font-family:var(--f-mono);
+            font-size:11px; background:var(--panel-2); border:1px solid var(--rule-2);
+            color:var(--ink-2); border-radius:4px; padding:3px 5px 3px 8px; }
+.mutechip button { background:none; border:0; color:var(--ink-3); cursor:pointer;
+                   font-size:14px; line-height:1; padding:0 3px; }
+.mutechip button:hover { color:var(--accent); }
+.muted-strip .mcount { margin-left:auto; font-family:var(--f-mono); font-size:11px; color:var(--ink-2); }
+.muted-strip .mcount b { color:var(--bad); font-weight:600; }
+
+/* ---------------------------------------------------- analyst: product groups */
+/* A grid, not a table. The expanded findings need to sit OUTSIDE the header's
+   column grid and scroll on their own; inside a <table> the nested table either
+   stretches the parent columns or starves the product name to nothing. */
+/* Column budget: 472px fixed + 140px minimum for the product name. The analyst
+   tile is ~665px on a 1280-wide laptop, so this fits without a sideways scroll
+   at the narrowest screen the board is actually read on. */
+.glist { min-width:470px; }
+.grid-row { display:grid; align-items:center;
+            grid-template-columns:minmax(140px,1fr) 88px 122px 68px 66px 42px 58px 28px; }
+.grid-row > * { padding:0 8px; min-width:0; }
+.grid-row .num { text-align:right; }
+
+.ghead { border-bottom:1px solid var(--rule); padding-bottom:8px; }
+.ghead > * { font-family:var(--f-mono); font-size:10px; letter-spacing:.12em; font-weight:500;
+             text-transform:uppercase; color:var(--ink-3); }
+
+.gitem { border-bottom:1px solid var(--rule); }
+.grow { cursor:pointer; padding:9px 0; }
+.grow:hover, .gitem.open .grow { background:var(--panel); }
+.grow .gname { display:flex; align-items:center; gap:8px; font-size:14px; font-weight:500; min-width:0; }
+.grow .gname .pname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.grow .caret { font-family:var(--f-mono); font-size:10px; color:var(--ink-3); flex:none;
+               transition:transform .12s ease; display:inline-block; width:9px; }
+.gitem.open .grow .caret { transform:rotate(90deg); color:var(--accent); }
+.grow .ghead-line { font-family:var(--f-mono); font-size:11px; color:var(--ink-3);
+                    margin:3px 0 0 17px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.grow .gcount { font-family:var(--f-mono); font-size:13px; font-weight:600; color:var(--ink); }
+.grow .plane-tag { display:inline-block; margin:1px 2px 1px 0; }
+.gmute { background:none; border:0; color:var(--ink-3); cursor:pointer; font-size:14px;
+         line-height:1; padding:2px 5px; border-radius:3px; opacity:0; }
+.grow:hover .gmute, .grow:focus-within .gmute { opacity:1; }
+.gmute:hover { color:var(--bad); background:var(--panel-2); }
+
+/* The findings scroll inside their own box rather than widening the grid. */
+.gdetail { background:var(--panel); overflow-x:auto; padding:0 0 10px 26px; }
+.gdetail table.threats { margin:0; }
+/* One line per finding. Squeezed into a group's width a 110-character summary
+   wraps to fifteen lines and a 22-row group becomes 5,000px tall; the full text
+   is in the drawer, which is where you read it anyway. */
+.gdetail .tname { max-width:40ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gdetail .tprod { white-space:nowrap; }
+.gdetail table.threats td { white-space:nowrap; }
+.gdetail .loading { padding:12px; }
+.gnote { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); letter-spacing:.04em; }
+
+/* ------------------------------------------- analyst: nested finding rows */
+/* Findings sit on the SAME grid as the group headers above them, so the
+   columns line up. A finding has no "findings" count, so that cell is blank
+   rather than borrowing the column for a different number. */
+.subrow { padding:8px 0; border-top:1px solid var(--rule); cursor:pointer; }
+.subrow:hover { background:var(--panel-2); }
+.subrow:focus-visible { outline:1px solid var(--accent-dim); outline-offset:-1px; }
+.subrow[aria-selected="true"] { background:var(--panel-2); }
+.subrow .tname { font-size:13px; font-weight:500; overflow:hidden;
+                 text-overflow:ellipsis; white-space:nowrap; }
+.subrow .tprod { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3);
+                 margin-top:2px; white-space:nowrap; }
+
+/* ---------------------------------------------- drawer: CVE search (cvesearch.js) */
+.cvs-intro { font-size:13px; color:var(--ink-2); margin:4px 0 12px; line-height:1.55; }
+.cvs-input { width:100%; box-sizing:border-box; resize:vertical; min-height:74px;
+             font-family:var(--f-mono); font-size:12.5px; line-height:1.5; color:var(--ink);
+             background:var(--panel); border:1px solid var(--rule-2); border-radius:2px; padding:8px 10px; }
+.cvs-input:focus { outline:2px solid var(--accent-dim); outline-offset:1px; border-color:var(--accent-dim); }
+.cvs-modes { padding:10px 0 4px; }
+.cvs-note { font-family:var(--f-mono); font-size:11px; line-height:1.55; color:var(--ink-3); margin:2px 0 12px; }
+.cvs-go { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+.cvs-kbd { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); letter-spacing:.04em; }
+.cvs-sum { font-family:var(--f-mono); font-size:11.5px; color:var(--ink-2); line-height:1.6;
+           padding:10px 0; border-top:1px solid var(--rule); }
+.cvs-sum b { color:var(--ink); font-weight:600; }
+.cvs-srcline { color:var(--ink-3); }
+.cvs-warn { color:#F08978; }
+.cvs-pend { color:var(--accent); }
+.cvsrow { padding:12px 0; border-top:1px solid var(--rule); }
+.cvs-top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.cvs-id { font-family:var(--f-mono); font-size:13px; font-weight:600; color:var(--ink); letter-spacing:.02em; }
+.cvs-src { margin-left:auto; font-family:var(--f-mono); font-size:10px; letter-spacing:.08em;
+           text-transform:uppercase; color:var(--ink-3); white-space:nowrap; }
+.cvs-pulse { animation:loadpulse 1.6s ease-in-out infinite; }
+.cvs-why { font-size:12.5px; line-height:1.55; color:var(--ink-2); margin-top:6px; }
+.cvs-why b { color:var(--ink); }
+.cvs-live-fail { color:#F08978; }
+.cvs-checks { margin-top:8px; display:flex; flex-direction:column; gap:4px; }
+.cvs-check { display:flex; justify-content:space-between; align-items:baseline; gap:10px;
+             padding:5px 8px; background:var(--panel); border-left:2px solid var(--rule-2); }
+.cvs-ctitle { font-size:12.5px; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cvs-cmeta { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); white-space:nowrap; flex:none; }
+.cvs-more { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); padding-left:10px; }
+.cvs-hosts { margin-top:8px; }
+.cvs-hosts > summary { cursor:pointer; font-family:var(--f-mono); font-size:11px; letter-spacing:.06em;
+                       text-transform:uppercase; color:var(--accent); padding:3px 0; width:max-content; }
+.cvs-hosts > summary:focus-visible { outline:2px solid var(--accent-dim); outline-offset:2px; }
+.cvs-hostbar { display:flex; justify-content:flex-end; margin:4px 0 6px; }
+@media (prefers-reduced-motion: reduce) { .cvs-pulse { animation:none; } }
+
+/* ------------------------------------- AI answers: shared pieces (brief.js)
+   AIRender's markup, drawn on the AI chat page. The pop-out drawer that first
+   used these was retired, and its own rules with it. */
+.bf-item::marker { font-family:var(--f-mono); font-size:11px; color:var(--ink-3); }
+.bf-name { color:var(--ink); font-weight:600; font-family:var(--f-mono); font-size:12px; }
+.bf-cve { color:var(--accent); font-family:var(--f-mono); font-size:12px; text-decoration:none; }
+.bf-cve:hover { text-decoration:underline; }
+/* Something the AI wrote that is not in what it was given. Red-underlined and
+   explained on hover -- the one thing on the page that must not be skimmed. */
+.bf-unver { color:#F08978; text-decoration:underline wavy #F08978; text-underline-offset:3px; cursor:help; }
+.bf-ref { font-family:var(--f-mono); font-size:10px; letter-spacing:.06em; color:var(--ink-3);
+          background:var(--panel); border:1px solid var(--rule-2); border-radius:2px; padding:1px 6px; cursor:pointer; }
+.bf-ref:hover, .bf-ref[aria-expanded="true"] { color:var(--accent); border-color:var(--accent-dim); }
+.bf-ref:focus-visible { outline:2px solid var(--accent-dim); outline-offset:1px; }
+.bf-refbox { margin-top:6px; }
+.bf-fact { background:var(--panel); border-left:2px solid var(--accent-dim); padding:6px 9px;
+           font-size:12px; display:flex; flex-direction:column; gap:2px; }
+.bf-fact div { display:flex; gap:10px; justify-content:space-between; }
+.bf-fact span { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); flex:none; }
+.bf-fact b { font-weight:500; color:var(--ink-2); text-align:right; overflow-wrap:anywhere; }
+.bf-fabout { font-family:var(--f-mono); font-size:10px; color:var(--ink-3); letter-spacing:.04em; }
+.bf-data { margin-top:14px; }
+.bf-data > summary { cursor:pointer; font-family:var(--f-mono); font-size:11px; letter-spacing:.06em;
+                     text-transform:uppercase; color:var(--accent); width:max-content; padding:3px 0; }
+.bf-dsec { font-size:12px; color:var(--ink-3); margin:12px 0 0; display:flex; flex-direction:column; gap:4px; }
+.bf-dsec > b { color:var(--ink-2); text-transform:capitalize; }
+.bf-dl { color:var(--accent); }
+.bf-looked { font-family:var(--f-mono); font-size:10.5px; line-height:1.6; color:var(--ink-3);
+             margin-top:12px; overflow-wrap:anywhere; }
+.bf-looked span { color:var(--ink-3); opacity:.8; }
+
+/* ------------------------------------------------ AI chat page (chat.js)
+   Laid out like a chat client: no box around the
+   conversation, one reading column, questions as bubbles, answers as prose.
+   The standing explanation sits in the rail; details of an answer fold away. */
+.cx { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:0 36px;
+      min-height:calc(100vh - 130px); }
+
+/* The rail: new conversation, status, how it works. */
+.cx-rail { position:sticky; top:12px; align-self:start; padding:4px 22px 8px 2px;
+           border-right:1px solid var(--rule); min-height:calc(100vh - 160px); }
+.cx-new { display:flex; align-items:center; gap:8px; width:100%; padding:9px 12px; cursor:pointer;
+          background:var(--panel); border:1px solid var(--rule-2); border-radius:8px;
+          color:var(--ink); font-size:13px; font-weight:500; }
+.cx-new:hover { border-color:var(--accent-dim); color:var(--accent); }
+.cx-new:focus-visible { outline:2px solid var(--accent-dim); outline-offset:2px; }
+.cx-status { font-family:var(--f-mono); font-size:10.5px; letter-spacing:.04em; color:var(--ink-3);
+             margin:10px 2px 22px; }
+.cx-about > summary { font-family:var(--f-mono); font-size:10.5px; letter-spacing:.1em;
+                      text-transform:uppercase; color:var(--ink-3); cursor:pointer; width:max-content; }
+.cx-about ul { margin:12px 0 0; padding:0 0 0 16px; display:flex; flex-direction:column; gap:9px;
+               font-size:12.5px; line-height:1.55; color:var(--ink-2); }
+.cx-about li::marker { color:var(--ink-3); }
+.cx-chipdemo { font-family:var(--f-mono); font-size:10px; color:var(--ink-3); border:1px solid var(--rule-2);
+               border-radius:2px; padding:0 4px; }
+
+/* The conversation column. Empty, it centres the question and the starters. */
+.cx-main { width:100%; max-width:800px; margin:0 auto; display:flex; flex-direction:column;
+           min-height:calc(100vh - 130px); }
+.cx-main.is-empty { justify-content:center; padding-bottom:12vh; }
+.cx-empty { display:none; text-align:center; margin-bottom:22px; }
+.cx-main.is-empty .cx-empty { display:block; }
+.cx-empty h2 { margin:0; font-size:26px; font-weight:600; letter-spacing:-0.02em; color:var(--ink); }
+.cx-main.is-empty .cx-thread { display:none; }
+.cx-thread { flex:1; display:flex; flex-direction:column; gap:32px; padding:20px 0 8px; }
+.cx-turn { display:flex; flex-direction:column; gap:14px; scroll-margin-top:16px; }
+.cx-user { display:flex; justify-content:flex-end; }
+.cx-said { max-width:78%; background:var(--panel-2); border:1px solid var(--rule-2);
+           border-radius:14px 14px 4px 14px; padding:9px 14px; font-size:14.5px; line-height:1.5;
+           color:var(--ink); overflow-wrap:anywhere; }
+
+/* An answer: prose first. */
+.cx-ans { font-size:14.5px; line-height:1.65; color:var(--ink); min-width:0; }
+.cx-lead { margin:0 0 12px; font-size:15.5px; line-height:1.6; }
+.cx-points { margin:0; padding-left:20px; display:flex; flex-direction:column; gap:10px; color:var(--ink-2); }
+.cx-points b { color:var(--ink); font-weight:600; }
+.cx-points li::marker { color:var(--ink-3); }
+.cx-cites { display:inline-flex; gap:3px; vertical-align:1px; margin-left:2px; }
+.cx-ans .bf-ref { font-size:9.5px; line-height:15px; padding:0 5px; }
+.cx-ans .bf-refbox { margin:8px 0 2px; }
+.cx-warn { margin:12px 0 0; font-size:12.5px; line-height:1.5; color:#F08978; }
+.cx-fail { margin:0 0 8px; color:var(--bad); }
+
+/* A CSV as an attachment. */
+.cx-file { display:flex; align-items:center; gap:12px; max-width:560px; margin:16px 0 4px;
+           padding:10px 12px; background:var(--panel); border:1px solid var(--rule-2); border-radius:10px; }
+.cx-ficon { flex:none; color:var(--accent); }
+.cx-fbody { flex:1; min-width:0; }
+.cx-fname { font-family:var(--f-mono); font-size:12px; color:var(--ink);
+            overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cx-fmeta, .cx-fnote { font-size:11.5px; line-height:1.45; color:var(--ink-3); margin-top:2px; }
+.cx-fnote { margin-top:4px; }
+.cx-dl { flex:none; cursor:pointer; padding:6px 12px; border-radius:7px; font-size:12px; font-weight:500;
+         background:var(--accent-bg); border:1px solid var(--accent-dim); color:var(--accent); }
+.cx-dl:hover { background:var(--accent-dim); color:var(--plane); }
+
+/* Everything ABOUT an answer, folded into one quiet line. */
+.cx-meta { margin-top:14px; }
+.cx-meta > summary { list-style:none; cursor:pointer; width:max-content; max-width:100%;
+                     font-family:var(--f-mono); font-size:10.5px; letter-spacing:.04em; color:var(--ink-3); }
+.cx-meta > summary::-webkit-details-marker { display:none; }
+.cx-meta > summary::before { content:"\25B8"; display:inline-block; width:1.1em; transition:transform .15s ease; }
+.cx-meta[open] > summary::before { transform:rotate(90deg); }
+.cx-meta > summary:hover { color:var(--ink-2); }
+.cx-metabody { margin-top:8px; padding:4px 0 2px 12px; border-left:2px solid var(--rule-2); }
+.cx-note { margin:0 0 6px; font-size:12.5px; line-height:1.5; color:var(--ink-2); }
+.cx-metabody .bf-looked { margin-top:6px; }
+
+.cx-thinking { display:flex; align-items:center; gap:10px; font-size:13.5px; color:var(--ink-2); }
+.cx-dot { width:8px; height:8px; border-radius:50%; background:var(--accent);
+          animation:loadpulse 1.6s ease-in-out infinite; }
+.cx-usual { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); }
+.cx-notice { margin:10px 0 0; font-size:12.5px; line-height:1.5; color:var(--bad); }
+.cx-notice[hidden] { display:none; }
+
+/* The composer: pinned to the bottom of a long thread, inline when empty. */
+.cx-compose { position:sticky; bottom:0; z-index:5; padding:14px 0 14px;
+              background:linear-gradient(to top, var(--plane) 78%, transparent); }
+.cx-main.is-empty .cx-compose { position:static; background:none; padding:0; }
+.cx-box { display:flex; align-items:flex-end; gap:8px; padding:10px 10px 10px 16px;
+          background:var(--panel); border:1px solid var(--rule-2); border-radius:14px;
+          box-shadow:0 8px 24px rgba(0,0,0,.35); }
+.cx-box:focus-within { border-color:var(--accent-dim); }
+.cx-box textarea { flex:1; resize:none; border:0; outline:0; background:transparent; color:var(--ink);
+                   font-size:14.5px; line-height:1.5; min-height:24px; max-height:200px; padding:5px 0; }
+.cx-box textarea::placeholder { color:var(--ink-3); }
+.cx-send { flex:none; display:grid; place-items:center; width:34px; height:34px; cursor:pointer;
+           border:0; border-radius:9px; background:var(--accent); color:var(--plane); }
+.cx-send:hover:not(:disabled) { filter:brightness(1.12); }
+.cx-send:disabled { background:var(--rule-2); color:var(--ink-3); cursor:default; }
+.cx-send:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.cx-hint { margin-top:7px; text-align:center; font-family:var(--f-mono); font-size:10px;
+           letter-spacing:.04em; color:var(--ink-3); }
+.cx-starters { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:18px; }
+.cx-starters[hidden] { display:none; }
+.cx-chip { cursor:pointer; padding:6px 13px; border-radius:999px; font-size:12.5px;
+           background:transparent; border:1px solid var(--rule-2); color:var(--ink-2); }
+.cx-chip:hover { border-color:var(--accent-dim); color:var(--accent); }
+
+@media (prefers-reduced-motion: reduce) { .cx-dot { animation:none; } .cx-meta > summary::before { transition:none; } }
+
+/* Narrower than a laptop: the rail becomes a strip above the conversation. */
+@media (max-width: 1100px) {
+  .cx { grid-template-columns:minmax(0, 1fr); }
+  .cx-rail { position:static; min-height:0; padding:0 0 12px; border-right:0;
+             border-bottom:1px solid var(--rule); display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; }
+  .cx-new { width:auto; }
+  .cx-status { margin:0; }
+  .cx-about { flex-basis:100%; }
+  .cx-main, .cx-main.is-empty { min-height:calc(100vh - 220px); }
+}
+
+/* ------------------------------------------------ drawer: affected assets */
+.assetsum { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 4px; }
+.assetgrp { margin-top:12px; }
+.assethead { font-family:var(--f-mono); font-size:10.5px; letter-spacing:.08em;
+             text-transform:uppercase; color:var(--ink-2); margin-bottom:5px; }
+.assethead .gnote { text-transform:none; letter-spacing:.02em; margin-left:8px; }
+/* Two lines per host rather than a six-column table: the drawer is narrow, and
+   a table that scrolls sideways hides the address, which is the thing being
+   looked up. Site is omitted because this console serves one site. */
+.assetrow { padding:6px 8px; border-bottom:1px solid var(--rule); }
+.assetrow:last-child { border-bottom:0; }
+.assetrow:hover { background:var(--panel-2); }
+.ar-top { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+.ar-host { font-family:var(--f-mono); font-size:12px; color:var(--ink);
+           overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ar-cov { font-family:var(--f-mono); font-size:10px; letter-spacing:.06em;
+          text-transform:uppercase; color:var(--ink-3); flex:none; }
+.ar-meta { font-family:var(--f-mono); font-size:11px; color:var(--ink-3); margin-top:2px;
+           overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ar-meta b { color:var(--accent); font-weight:500; }
+/* Its own line: on the meta line it was the part the ellipsis cut. */
+.ar-eol { font-size:11px; color:#F08978; margin-top:2px; }
+.noip { color:var(--ink-3); font-style:italic; }
+
+/* Who a decision will be attributed to. Shown before the buttons, not after,
+   because it is a fact about the decision the reader is about to make. */
+.dwho { font-family:var(--f-mono); font-size:11px; color:var(--ink-3);
+        letter-spacing:.02em; margin:0 0 8px; }
+.dwho b { color:var(--ink-2); font-weight:600; }
+
+/* ------------------------------------------------------- freshness: inputs
+   Two ages per row - when we fetched, and how current what we fetched is.
+   The second line under each is the quieter of the pair on purpose: the
+   timestamp is the evidence, the age label is the answer. */
+.fr-sub { font-family:var(--f-mono); font-size:11px; color:var(--ink-3);
+          margin-top:2px; white-space:nowrap; }
+tr.grouprow td { background:var(--panel-2); color:var(--ink-2);
+                 font-size:10.5px; letter-spacing:.08em; text-transform:uppercase;
+                 padding-top:12px; padding-bottom:6px; }
+tr.grouprow td b { font-weight:600; }
+
+/* ------------------------------------------------------- freshness
+   One status strip, one full-refresh button, one list of every source with
+   its own Refresh, and the explanations folded away under Details. */
+.fx-status { flex-direction:row; align-items:center; gap:18px; flex-wrap:wrap; margin-bottom:14px; }
+.fx-verdict { flex:1 1 320px; min-width:0; }
+.fx-hero { font-weight:700; font-size:30px; letter-spacing:-0.03em; line-height:1.05; color:var(--ink); }
+.fx-hero.good { color:#4FB98A; }
+.fx-hero.bad { color:#F08978; }
+.fx-why { font-size:13px; color:var(--ink-2); margin-top:5px; }
+.fx-why b { color:var(--ink); font-weight:600; }
+.fx-pills { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+/* The Rapid7 estate gate's refusal: a failed state, so --bad. */
+.tile.fx-estate { flex-direction:row; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:14px;
+                  border-left:3px solid var(--bad); }
+.fx-estate-text { flex:1 1 420px; min-width:0; font-size:13px; line-height:1.5; color:var(--ink-2); }
+.fx-estate-text b { color:var(--ink); font-weight:600; }
+.fx-estate-msg { flex-basis:100%; font-size:12px; color:var(--accent); }
+.fx-estate-msg:empty { display:none; }
+.fx-pills .chip { font-size:11px; padding:4px 9px; }
+
+@keyframes runpulse { 50% { opacity:.45; } }
+
+/* The full-refresh panel: the page's centrepiece, a live loading bar showing
+   what is being run and collected as it happens. A track of every step sized by how long it usually takes, a tile per step
+   saying what it got, and a live log. Updated in place, never rebuilt, so the
+   running step's animation does not restart on every poll. */
+.fx-panel { margin-bottom:14px; padding:20px 22px; transition:border-color .3s ease; }
+.fx-panel.is-running { border-color:var(--accent-dim); }
+.fx-panel-head { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; flex-wrap:wrap; }
+.fx-panel-titles { flex:1 1 360px; min-width:0; }
+.fx-kicker { font-family:var(--f-mono); font-size:10.5px; font-weight:600; letter-spacing:.14em;
+             text-transform:uppercase; color:var(--ink-3); }
+.fx-panel.is-running .fx-kicker { color:var(--accent); }
+.fx-panel.is-lost { border-color:var(--bad); }
+.fx-panel.is-lost .fx-kicker { color:var(--bad); }
+.fx-title { font-weight:700; font-size:22px; letter-spacing:-0.02em; line-height:1.2;
+            color:var(--ink); margin-top:6px; }
+.fx-subtitle { font-family:var(--f-mono); font-size:11.5px; color:var(--ink-2); margin-top:6px; }
+.fx-panel-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.fx-big { font-size:12px; padding:12px 22px; }
+.fx-single { font-family:var(--f-mono); font-size:11.5px; color:var(--accent); margin-top:12px; }
+.fx-single[hidden] { display:none; }
+
+.fx-trackwrap { display:flex; align-items:center; gap:14px; margin-top:20px; }
+.fx-track { flex:1; display:flex; gap:3px; height:16px; min-width:0; }
+.fx-seg { position:relative; flex:1 1 0; min-width:8px; border-radius:3px; overflow:hidden;
+          background:var(--panel-2); transition:background-color .4s ease; }
+.fx-seg i { position:absolute; top:0; bottom:0; left:0; width:0; transition:width 1s linear; }
+.fx-seg[data-state="done"] { background:var(--good); }
+.fx-seg[data-state="failed"] { background:var(--bad); }
+.fx-seg[data-state="skipped"] { background:var(--unk-3); }
+.fx-seg[data-state="done"].warned { background:var(--warn); }
+.fx-seg[data-state="not_in_run"] {
+  background:repeating-linear-gradient(135deg, var(--panel-2) 0 4px, transparent 4px 8px); }
+.fx-seg[data-state="running"] { background:var(--accent-bg); box-shadow:inset 0 0 0 1px var(--accent-dim); }
+.fx-seg[data-state="running"] i {
+  background:repeating-linear-gradient(-45deg, var(--accent) 0 8px, var(--accent-dim) 8px 16px);
+  background-size:22.63px 22.63px; animation:fxstripes .8s linear infinite; }
+@keyframes fxstripes { to { background-position:22.63px 0; } }
+.fx-pct { font-family:var(--f-mono); font-size:13px; font-weight:600; color:var(--ink);
+          min-width:64px; text-align:right; white-space:nowrap; }
+
+.fx-steps { display:grid; grid-template-columns:repeat(auto-fill, minmax(168px, 1fr)); gap:8px; margin-top:16px; }
+.fx-st { min-width:0; padding:10px 11px; border:1px solid var(--rule); border-radius:4px;
+         background:var(--panel); transition:border-color .4s ease, background-color .4s ease, opacity .4s ease; }
+.fx-st-top { display:flex; align-items:center; gap:7px; }
+.fx-st-n { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); }
+.fx-st-top .fx-tag { margin-left:auto; }
+.fx-st-label { font-weight:600; font-size:12.5px; line-height:1.3; color:var(--ink); margin-top:7px; }
+.fx-st-said { font-size:11.5px; line-height:1.4; color:var(--ink-2); margin-top:4px; overflow-wrap:anywhere; }
+.fx-st-time { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); margin-top:4px; }
+.fx-st[data-state="running"] { border-color:var(--accent-dim); background:var(--accent-bg); }
+/* Every tile and segment starts its own step: say so on hover and focus. */
+.fx-st.can-run, .fx-seg.can-run { cursor:pointer; }
+.fx-st.can-run:hover, .fx-st.can-run:focus-visible { border-color:var(--accent-dim); background:var(--panel-2); }
+.fx-st:focus-visible { outline:2px solid var(--accent-dim); outline-offset:2px; }
+.fx-seg.can-run:hover { filter:brightness(1.35); }
+.fx-st-go { margin-left:auto; font-family:var(--f-mono); font-size:9.5px; font-weight:600; letter-spacing:.1em;
+            text-transform:uppercase; color:var(--accent); opacity:0; transition:opacity .15s ease; }
+.fx-st-top .fx-tag + .fx-st-go { margin-left:6px; }
+.fx-st.can-run:hover .fx-st-go, .fx-st.can-run:focus-visible .fx-st-go { opacity:1; }
+.fx-st-msg { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-2); margin-top:4px; overflow-wrap:anywhere; }
+.fx-st-msg:empty { display:none; }
+.fx-st-msg.bad { color:#F08978; }
+.fx-st[data-state="running"] .fx-st-said { color:var(--accent); }
+.fx-st[data-state="failed"] { border-color:rgba(224,80,63,.55); }
+.fx-st[data-state="failed"] .fx-st-said { color:#F08978; }
+.fx-st-warn { font-size:11.5px; line-height:1.4; color:var(--warn); margin-top:4px; overflow-wrap:anywhere; }
+.fx-st-warn:empty { display:none; }
+.fx-st.warned { border-color:rgba(217,160,58,.55); }
+.fx-st[data-state="pending"], .fx-st[data-state="not_in_run"], .fx-st[data-state="not_run"] { opacity:.6; }
+/* State marks, drawn rather than glyphs so they sit the same in every font. */
+.fx-ico { position:relative; flex:none; width:14px; height:14px; box-sizing:border-box;
+          border-radius:50%; border:1.5px solid var(--ink-3); }
+.fx-st[data-state="done"] .fx-ico { background:var(--good); border-color:var(--good); }
+.fx-st[data-state="done"] .fx-ico::after { content:""; position:absolute; left:3.6px; top:1.2px;
+  width:3px; height:6.5px; border:solid var(--plane); border-width:0 1.8px 1.8px 0; transform:rotate(45deg); }
+.fx-st[data-state="failed"] .fx-ico { background:var(--bad); border-color:var(--bad); }
+.fx-st[data-state="failed"] .fx-ico::before, .fx-st[data-state="failed"] .fx-ico::after {
+  content:""; position:absolute; left:5.1px; top:2px; width:1.8px; height:7px; background:var(--plane); }
+.fx-st[data-state="failed"] .fx-ico::before { transform:rotate(45deg); }
+.fx-st[data-state="failed"] .fx-ico::after { transform:rotate(-45deg); }
+.fx-st[data-state="done"].warned .fx-ico { background:var(--warn); border-color:var(--warn); }
+.fx-st[data-state="done"].warned .fx-ico::after { left:5.1px; top:2.2px; width:1.8px; height:5px;
+  border:0; background:var(--plane); transform:none; }
+.fx-st[data-state="done"].warned .fx-ico::before { content:""; position:absolute; left:5.1px; top:8.4px;
+  width:1.8px; height:1.8px; background:var(--plane); }
+.fx-st[data-state="skipped"] .fx-ico { border-color:var(--unk-2); }
+.fx-st[data-state="skipped"] .fx-ico::after { content:""; position:absolute; left:2.5px; top:5px;
+  width:6px; height:1.6px; background:var(--unk-2); }
+.fx-st[data-state="running"] .fx-ico { border-color:var(--accent-dim); border-top-color:var(--accent);
+  animation:fxspin .9s linear infinite; }
+@keyframes fxspin { to { transform:rotate(360deg); } }
+
+.fx-logwrap { margin-top:16px; padding-top:12px; border-top:1px solid var(--rule); }
+.fx-loghead { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap;
+              font-family:var(--f-mono); font-size:10.5px; font-weight:600; letter-spacing:.12em;
+              text-transform:uppercase; color:var(--ink-3); }
+.fx-loghead span + span { font-weight:500; letter-spacing:.04em; text-transform:none; }
+.fx-log { list-style:none; margin:8px 0 0; padding:0; max-height:220px; overflow-y:auto;
+          font-family:var(--f-mono); font-size:11.5px; }
+.fx-ev { display:grid; grid-template-columns:64px 8px minmax(0,1fr); gap:9px; align-items:center;
+         padding:3px 0; color:var(--ink-2); }
+.fx-ev time { color:var(--ink-3); }
+.fx-evdot { width:6px; height:6px; border-radius:50%; background:var(--ink-3); }
+.fx-ev.k-ok .fx-evdot { background:var(--good); }
+.fx-ev.k-feed .fx-evdot { background:var(--accent); }
+.fx-ev.k-start .fx-evdot { background:var(--ink); }
+.fx-ev.k-bad .fx-evdot { background:var(--bad); }
+.fx-ev.k-bad .fx-evtext { color:#F08978; }
+.fx-ev.k-warn .fx-evdot { background:var(--warn); }
+.fx-ev.k-warn .fx-evtext { color:var(--warn); }
+.fx-evtext { overflow-wrap:anywhere; }
+.fx-ev.new { animation:fxin .6s ease-out; }
+@keyframes fxin { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+
+/* The two folds under the panel: one line each until opened. */
+.fx-fold { padding-top:14px; padding-bottom:14px; }
+.fx-sumnote { margin-left:4px; font-weight:500; letter-spacing:.04em; text-transform:none; color:var(--ink-3); }
+.fx-sumnote.bad { color:#F08978; }
+.fx-sources { margin-top:12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-seg, .fx-seg i, .fx-st, .fx-panel { transition:none; }
+  .fx-seg[data-state="running"] i, .fx-st[data-state="running"] .fx-ico, .fx-ev.new { animation:none; }
+}
+
+.fx-group { display:flex; align-items:center; gap:8px; padding:18px 0 6px;
+            font-family:var(--f-mono); font-size:10.5px; font-weight:600; letter-spacing:.12em;
+            text-transform:uppercase; color:var(--ink-3); }
+.fx-group:first-child { padding-top:0; }
+.fx-row { display:grid; grid-template-columns:minmax(0,1fr) 130px 104px 112px;
+          grid-template-areas:"name when chip act"; gap:14px; align-items:center;
+          padding:10px 0; border-top:1px solid var(--rule); }
+.fx-row > :nth-child(1) { grid-area:name; min-width:0; }
+.fx-row > :nth-child(2) { grid-area:when; }
+.fx-row > :nth-child(3) { grid-area:chip; }
+.fx-row > :nth-child(4) { grid-area:act; text-align:right; }
+/* What the collect produces, under it: same columns, quieter, no button. */
+.fx-row.sub { padding:4px 0 4px 18px; border-top:0; }
+.fx-row.sub .fx-name { font-weight:500; font-size:12.5px; color:var(--ink-2); }
+.fx-name { font-weight:600; color:var(--ink); }
+.fx-what { font-size:12px; color:var(--ink-3); margin-top:2px; }
+.fx-when { font-family:var(--f-mono); font-size:11.5px; color:var(--ink-2); }
+.fx-when small { display:block; font-size:10.5px; color:var(--ink-3); }
+.fx-tag { font-family:var(--f-mono); font-size:9.5px; font-weight:500; letter-spacing:.06em;
+          text-transform:uppercase; color:var(--ink-3); border:1px solid var(--rule-2);
+          border-radius:2px; padding:0 4px; margin-left:7px; vertical-align:1px; }
+.fx-rowbtn { padding:6px 12px; }
+.fx-rowbtn.running { opacity:1; color:var(--accent); border-color:var(--accent-dim);
+                     animation:runpulse 1.4s ease-in-out infinite; }
+/* Wraps: "via Rapid7 estate sweep" is wider than the 112px action column and
+   ran out of its card. */
+.fx-via { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); display:inline-block;
+          line-height:1.35; overflow-wrap:anywhere; }
+.fx-msg { font-family:var(--f-mono); font-size:11px; color:var(--ink-3); margin-top:4px;
+          overflow-wrap:anywhere; }
+.fx-msg.ok { color:#4FB98A; }
+.fx-msg.bad { color:#F08978; }
+@media (max-width: 760px) {
+  .fx-row { grid-template-columns:minmax(0,1fr) auto auto;
+            grid-template-areas:"name chip act" "when when when"; row-gap:4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-rowbtn.running { animation:none; }
+}
+
+/* Details: a native disclosure, dressed like a tile heading when closed. */
+.fx-details > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:9px;
+                        font-family:var(--f-mono); font-size:11px; font-weight:600;
+                        letter-spacing:.14em; text-transform:uppercase; color:var(--ink-2); }
+.fx-details > summary::-webkit-details-marker { display:none; }
+.fx-details > summary::before { content:""; flex:none; width:6px; height:6px;
+                                border:solid currentColor; border-width:0 1.5px 1.5px 0;
+                                transform:rotate(-45deg); transition:transform .12s ease; }
+.fx-details[open] > summary::before { transform:translateY(-1.5px) rotate(45deg); }
+.fx-details > summary:hover { color:var(--ink); }
+.fx-details > summary:focus-visible { outline:2px solid var(--accent-dim); outline-offset:3px; }
+.fx-details[open] > summary { padding-bottom:12px; margin-bottom:6px; border-bottom:1px solid var(--rule); }
+.fx-details h3 { font-family:var(--f-mono); font-size:10.5px; font-weight:600; letter-spacing:.1em;
+                 text-transform:uppercase; color:var(--ink-3); margin:20px 0 8px; }
+.fx-note { font-size:12.5px; line-height:1.6; color:var(--ink-2); margin:10px 0 0; max-width:95ch; }
+.fx-note b { color:var(--ink); font-weight:600; }
+.fx-cmd { padding:10px 0; border-top:1px solid var(--rule); }
+.fx-cmd:first-child { border-top:0; }
+.fx-cmd .runcmd { max-width:640px; }
+@media (prefers-reduced-motion: reduce) {
+  .fx-details > summary::before { transition:none; }
+}
+/* Move to a new server (transfer.js) */
+.tx { margin-top:14px; }
+.tx-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap:8px 32px; }
+.tx-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+.tx-actions [hidden] { display:none; }
+.tx-msg { font-family:var(--f-mono); font-size:11.5px; line-height:1.5; color:var(--ink-2); margin-top:10px; }
+.tx-msg:empty { display:none; }
+.tx-msg.bad { color:#F08978; }
+.tx-msg.good { color:#4FB98A; }
+.tx-progress { display:flex; gap:10px; align-items:center; margin-top:12px; }
+.tx-progress[hidden], #tx-compare[hidden] { display:none; }
+.tx-progress progress { flex:1; min-width:0; height:8px; accent-color:var(--accent); }
+.tx-pct { font-family:var(--f-mono); font-size:11px; color:var(--ink-3); min-width:12ch; text-align:right; }
+#tx-compare { margin-top:14px; }
+.tx-table th:not(:first-child), .tx-table td:not(:first-child) { text-align:right; font-family:var(--f-mono);
+                                                                  font-variant-numeric:tabular-nums; }
+
+/* An accepted blind spot states its own reason in the row. A supplier the
+   board cannot watch must never be mistaken for one it watched and heard
+   nothing about. */
+.blindwhy { font-size:11.5px; line-height:1.45; color:var(--ink-2); margin-top:5px;
+            max-width:44ch; border-left:2px solid var(--unk-2); padding-left:8px; }
+
+
+.fx-scroll { overflow-x: auto; }

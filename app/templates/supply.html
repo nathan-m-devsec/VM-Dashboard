@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% from "_look.html" import expand_tool %}
+{% block title %}Supply chain{% endblock %}
+
+{% block content %}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Supply chain</h1></div>
+    <p class="nx-sub">Sub-processors on the watchlist, and what our feeds said about them</p>
+  </div>
+</header>
+
+<div class="cols wide">
+  <section class="tile" data-nx-auto>
+    <div class="tile-head">
+      <h2>Sub-processor watchlist</h2>
+      <span class="tile-note" id="vendnote">—</span>
+    {{ expand_tool() }}</div>
+    <div class="filters" style="padding-top:0">
+      <span class="flabel">Tier</span>
+      <button aria-pressed="true"  data-tier="all">All</button>
+      <button aria-pressed="false" data-tier="1">Tier 1</button>
+      <button aria-pressed="false" data-tier="2">Tier 2</button>
+      <button aria-pressed="false" data-tier="3">Tier 3</button>
+    </div>
+    <div class="tablewrap">
+      <table class="grid wide">
+        <thead><tr><th>Vendor</th><th>What it touches</th><th>Tier</th><th>Owner</th><th>Watchlist state</th></tr></thead>
+        <tbody id="vendbody"><tr><td colspan="5" class="loading">Loading…</td></tr></tbody>
+      </table>
+    </div>
+    <p class="herosub" style="margin:14px 0 0;font-size:12.5px" id="disclaimer"></p>
+  </section>
+
+  <div class="side">
+    <section class="tile" data-nx-auto>
+      <div class="tile-head"><h2>What a state means</h2><span class="tile-note">Read this before quoting it</span>{{ expand_tool() }}</div>
+      <div class="stats">
+        <div class="statrow"><span class="statlab"><span class="chip c-plain">Quiet · 30d</span></span>
+          <span class="statlab" style="text-align:right">No collected item named this vendor</span></div>
+        <div class="statrow"><span class="statlab"><span class="chip c-unk1">Named · 30d</span></span>
+          <span class="statlab" style="text-align:right">One or two items named it in 30 days</span></div>
+        <div class="statrow"><span class="statlab"><span class="chip c-bad">Named often · 30d</span></span>
+          <span class="statlab" style="text-align:right">Three or more items named it in 30 days</span></div>
+        <div class="statrow"><span class="statlab"><span class="chip c-unk1">Not watchable by name</span></span>
+          <span class="statlab" style="text-align:right">We cannot match this one at all — an accepted blind spot</span></div>
+      </div>
+      <p class="herosub" style="margin:14px 0 0;font-size:12.5px">
+        A state describes <b>our feed</b>, not the vendor. "Named often" means security
+        reporting mentioned them three or more times in the last 30 days — nothing more. It is not an
+        assertion that anything happened to them.
+      </p>
+      <p class="herosub" style="margin:10px 0 0;font-size:12.5px">
+        <b>"Not watchable by name" is not "quiet".</b> Quiet means the feeds
+        mentioned nobody. This means the feeds were never asked, because every
+        alias the supplier has is an ordinary English word that would match
+        prose instead of them. It is recorded here rather than left looking
+        solved — a blind spot nobody can see is indistinguishable from an
+        oversight. Each one names its own reason in the table.
+      </p>
+    </section>
+
+    <section class="tile" data-nx-auto>
+      <div class="tile-head"><h2>Register shape</h2><span class="tile-note">From the sub-processor register</span>{{ expand_tool() }}</div>
+      <div class="stats" id="tierstats"></div>
+    </section>
+
+    <section class="tile" data-nx-auto>
+      <div class="tile-head"><h2>Matches, by vendor</h2><span class="tile-note">Click a row above</span>{{ expand_tool() }}</div>
+      <div class="refs" id="matchlist">
+        <div class="prompt">Select a vendor above to see what named it.</div>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+let VENDORS = [];
+let tierFilter = 'all';
+
+function render() {
+  const rows = VENDORS.filter(v => tierFilter === 'all' || String(v.tier) === tierFilter);
+  $('#vendbody').innerHTML = rows.length ? rows.map(v => `
+    <tr data-vendor="${esc(v.name)}" tabindex="0" style="cursor:pointer">
+      <td class="vname">${esc(v.name)}</td>
+      <td class="vwhat">${esc(v.touches || '—')}</td>
+      <td><span class="tier t${esc(v.tier)}">TIER ${esc(v.tier)}</span></td>
+      <td class="vmono">${esc(v.owner_team || '—')}</td>
+      <td><span class="chip ${v.state_cls}">${esc(v.state_label)}</span>
+        ${v.matches ? `<div class="vmono" style="margin-top:4px">${num(v.matches)} item${v.matches === 1 ? '' : 's'} in 30 days</div>`
+          : v.matches_all_time && !v.blind_spot ? `<div class="vmono" style="margin-top:4px" title="${num(v.matches_all_time)} item${v.matches_all_time === 1 ? '' : 's'} have ever named it">last named ${esc(fmtDate(v.last_matched_at))}</div>` : ''}
+        ${v.blind_spot ? `<div class="blindwhy">${esc(v.blind_spot)}</div>` : ''}</td>
+    </tr>`).join('')
+    : '<tr><td colspan="5" class="emptystate">No vendors at that tier.</td></tr>';
+
+  clip($('#vendbody').closest('.tablewrap'), { height: 560, label: 'vendors' });
+  $$('#vendbody tr[data-vendor]').forEach(tr => {
+    const load = () => showMatches(tr.dataset.vendor);
+    tr.addEventListener('click', load);
+    tr.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); load(); }
+    });
+  });
+}
+
+async function showMatches(name) {
+  $('#matchlist').innerHTML = '<div class="loading">Loading…</div>';
+  const d = await api(`/api/vendors/${encodeURIComponent(name)}/matches`);
+  $('#matchlist').innerHTML = (d.matches.length ? d.matches.map(m => `
+    <div class="refrow">
+      <div>
+        <div class="rt">${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">${shortText(m.title, 110)}</a>` : shortText(m.title, 110)}</div>
+        <div class="rm">${m.published_at ? `${esc(fmtDate(m.published_at))} · ` : ''}matched on "${esc(m.matched_on)}"</div>
+      </div>
+      <span class="chip c-plain">${esc(d.vendor)}</span>
+    </div>`).join('')
+    + (d.total > d.matches.length ? `<div class="rm" style="margin-top:8px">The newest ${num(d.matches.length)} of ${num(d.total)} items that named ${esc(d.vendor)}.</div>` : '')
+    : `<div class="emptystate">No collected item has named ${esc(d.vendor)}.</div>`);
+  clip($('#matchlist'), { height: 300, label: 'matches' });
+  /* The list is far below the table on a narrow screen: bring it into view,
+     or the click looks like it did nothing. */
+  const box = $('#matchlist').closest('section') || $('#matchlist');
+  if (box.getBoundingClientRect().top > window.innerHeight) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+(async function () {
+  startClock('');
+  let d;
+  try { d = await api('/api/vendors'); }
+  catch (err) { failTile($('#vendbody'), err); return; }
+
+  VENDORS = d.vendors;
+  $('#vendnote').textContent = `${num(d.total)} sub-processors · ${num(d.matched)} named in the last ${num(d.window_days || 30)} days`;
+  $('#disclaimer').innerHTML = `<b>${esc(d.disclaimer)}</b>`;
+  $('#tierstats').innerHTML = [1, 2, 3].map(t => `
+    <div class="statrow"><span class="statlab">Tier ${t}</span>
+    <span class="statval">${num(d.tiers[t] || 0)}</span></div>`).join('');   // a count, not an alarm
+  render();
+
+  $$('.filters button[data-tier]').forEach(b => b.addEventListener('click', () => {
+    $$('.filters button[data-tier]').forEach(o => o.setAttribute('aria-pressed', 'false'));
+    b.setAttribute('aria-pressed', 'true');
+    tierFilter = b.dataset.tier;
+    render();
+  }));
+})();
+</script>
+{% endblock %}

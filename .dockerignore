@@ -1,0 +1,39 @@
+# Only app/, vm/, config/, seed/, certs/ and requirements.lock go into the image
+# (see the Dockerfile). Everything below is kept out of the build context too,
+# so a secret or live data can never be copied in by accident.
+
+# secrets and per-machine config
+.env
+.env.*
+!.env.example
+secrets/
+vm/secrets/
+
+# live data and caches
+data/
+vm/cache/
+vm-cache/
+exports/
+runtime/
+*.db
+*.db-*
+*.log
+
+# local hand-over material (source zips, screenshots of live data)
+handover/
+
+# local notes, tooling and tests (tests run in CI, not in the image)
+CLAUDE.local.md
+tests/
+vm/tests/
+.git/
+.github/
+.venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+**/.pytest_cache/
+# tool settings from a working copy
+**/.claude/
+**/.env
+**/.env.*

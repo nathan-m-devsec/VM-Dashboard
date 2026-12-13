@@ -1,2 +1,4 @@
 -r requirements.txt
-pytest>=7.4
+pytest>=8.0
+# The VM half's tests fake vendor APIs with its `requests_mock` fixture.
+requests-mock>=1.12

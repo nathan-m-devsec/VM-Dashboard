@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}AI chat{% endblock %}
+
+{% block content %}
+{# A conversation with the board's AI (static/chat.js, app/core/ask_chat.py).
+   Laid out like a chat client on purpose: one clean
+   reading column, the reader's questions as small bubbles, answers as plain
+   prose, and everything ABOUT an answer (what it searched, the model, the raw
+   data) folded behind one "Details" line. The standing explanation lives in
+   the rail, not above the conversation. Session only: nothing is saved. #}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">AI chat</h1></div>
+    <p class="nx-sub">Answers come only from this dashboard's data · session only, nothing is saved</p>
+  </div>
+  <div class="nx-actions">
+    <button type="button" class="nx-btn" id="ch-new">
+      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" focusable="false">
+        <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      New conversation
+    </button>
+  </div>
+</header>
+
+<div class="cx">
+  <aside class="cx-rail" aria-label="About this conversation">
+    {# Each part of the rail in a box of its own, as the drawers have it;
+the questions asked so far jump to their answer. #}
+    <section class="cx-card">
+      <h2 class="cx-cardh">This conversation</h2>
+      <div class="cx-status" id="ch-meta">No questions yet</div>
+      <ol class="cx-hist" id="ch-hist" aria-label="Questions asked"></ol>
+    </section>
+
+    <details class="cx-about cx-card" open>
+      <summary>How this works</summary>
+      <ul>
+        <li>Answers come only from this dashboard's data — no web, no guessing.</li>
+        <li>Every point cites its source. Click a chip such as <span class="cx-chipdemo">V2</span> to see the row behind it.</li>
+        <li>Anything the AI wrote that isn't in its data is <span class="bf-unver">marked like this</span>.</li>
+        <li>Follow-ups work: "just the SP1 ones", "export those".</li>
+        <li>Hostnames and IPs stay on this machine; the AI sees HOST-1, HOST-2…</li>
+        <li>Session only: nothing is saved. A conversation ends after 4 h idle, on a restart, or with New conversation.</li>
+      </ul>
+    </details>
+  </aside>
+
+  <section class="cx-main is-empty" id="ch-main">
+    <div class="cx-empty">
+      <h2>What do you want to know about the estate?</h2>
+      {% if mock %}
+      <details class="cx-card cx-about">
+        <summary>Written demo answer · What should the SOC prioritise?</summary>
+        <p>Keep the compromised demo IIS host isolated while preserving evidence. Restrict and patch the second exposed host while investigating it. The third host passed its scan after patching.</p>
+        <p><a class="src" href="/tracked">Review the fictional incident timeline</a></p>
+      </details>
+      {% endif %}
+    </div>
+
+    <div class="cx-thread" id="ch-thread" aria-live="polite"></div>
+    <div class="cx-notice" id="ch-notice" role="status" hidden></div>
+
+    <form class="cx-compose" id="ch-form">
+      <label class="vh" for="ch-q">Your question</label>
+      <div class="cx-box">
+        <textarea id="ch-q" rows="1" maxlength="500" placeholder="Ask about the estate…"></textarea>
+        <button type="submit" class="cx-send" id="ch-send" aria-label="Send" title="Send (Enter)">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.9"
+                  stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+      <div class="cx-hint">Enter to send · Shift+Enter for a new line</div>
+    </form>
+
+    <div class="cx-starters" id="ch-starters" role="group" aria-label="Ways to start">
+      <button type="button" class="cx-chip">Summarise today</button>
+      <button type="button" class="cx-chip">What should SOC prioritise today?</button>
+      <button type="button" class="cx-chip">What should Workplace IT prioritise today?</button>
+      <button type="button" class="cx-chip">What should the server team prioritise today?</button>
+      <button type="button" class="cx-chip">Which SQL Server 2016 versions do we run, and are any exploitable?</button>
+      <button type="button" class="cx-chip">What is the trend for vulns on endpoints?</button>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}<script src="/static/chat.js?v={{ assets_version }}"></script>{% endblock %}

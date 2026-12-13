@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Tracked events{% endblock %}
+
+{% block content %}
+{# One flaw followed across every source (static/tracked.js,
+   app/core/tracked_events.py). The article check's layout: a rail listing the
+   events and what is trending, a reading column for the open one -- its
+   exposure, the AI's "what changed", the team's notes and one timeline. #}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Tracked events</h1></div>
+    <p class="nx-sub">Follow a flaw across the news, KEV, EPSS and our exposure · add the team's notes and ticket refs · updated every refresh</p>
+  </div>
+  <div class="nx-actions">
+    <button type="button" class="nx-btn" id="tk-new">
+      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" focusable="false">
+        <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      Track an event
+    </button>
+  </div>
+</header>
+
+<div class="cx tk">
+  <aside class="cx-rail" aria-label="Tracked events">
+    <section class="cx-card">
+      <h2 class="cx-cardh">Events</h2>
+      <div class="cx-status" id="tk-count">Loading…</div>
+      <div class="tk-show" role="group" aria-label="Show">
+        <button type="button" data-show="open" aria-pressed="true">Open</button>
+        <button type="button" data-show="closed" aria-pressed="false">Closed</button>
+      </div>
+      <ol class="tk-list" id="tk-list" aria-label="Tracked events, newest first"></ol>
+    </section>
+
+    <section class="cx-card" id="tk-trend-card" hidden>
+      <h2 class="cx-cardh">Trending</h2>
+      <div class="cx-status">Written about by 3+ sources in 48 hours, not yet tracked</div>
+      <ol class="tk-trend" id="tk-trend"></ol>
+    </section>
+
+    <section class="cx-card">
+      <h2 class="cx-cardh">Find a ticket</h2>
+      <label class="vh" for="tk-ticket">Ticket reference</label>
+      <input type="search" class="tk-input" id="tk-ticket" placeholder="INC123456, #workplace-it…" autocomplete="off" maxlength="60">
+      <ol class="tk-tickets" id="tk-tickets" aria-live="polite"></ol>
+    </section>
+
+    <details class="cx-about cx-card">
+      <summary>How this works</summary>
+      <ul>
+        <li><b>Anchors</b> say what the event is: CVE ids, names the press uses ("HTTP2Shell") and products.</li>
+        <li>Every refresh gathers articles naming a CVE, plus KEV listings, EPSS climbs, the NVD record and our exposure when it changes.</li>
+        <li>An article naming only an alias is checked by the AI, which must quote the article's own sentence; without the AI, an alias in the title is enough.</li>
+        <li>The AI writes "what changed" from new articles only. Every point quotes its article. It never sees hostnames.</li>
+        <li><b>Notes</b> are kept for good. Ticket refs such as <span class="tk-ticketchip">#INC123456</span> are picked out so they can be found later.</li>
+      </ul>
+    </details>
+  </aside>
+
+  <section class="cx-main tk-main" id="tk-main" aria-live="polite">
+    <div class="tk-empty" id="tk-empty">
+      <h2>Nothing open</h2>
+      <p>Track a flaw by its CVE id, or by the name the press gives it, and its developments and the team's notes collect here.</p>
+    </div>
+  </section>
+</div>
+
+<dialog class="tk-dlg" id="tk-dlg" aria-labelledby="tk-dlg-h">
+  <form method="dialog" id="tk-form" novalidate>
+    <div class="tk-dlghead">
+      <h2 id="tk-dlg-h">Track an event</h2>
+      <button type="button" class="tk-x tk-dlgx" id="tk-x" aria-label="Close">×</button>
+    </div>
+    <label for="tk-cves">CVE ids <span class="tk-opt">(start typing: this week's CVEs are suggested)</span></label>
+    <input type="text" class="tk-input" id="tk-cves" placeholder="CVE-2026-… or a word like brotli" autocomplete="off" spellcheck="false">
+    <label for="tk-name">Name</label>
+    <input type="text" class="tk-input" id="tk-name" maxlength="120" placeholder="Filled in when you pick a CVE" required>
+    <label for="tk-aliases">Also called <span class="tk-opt">(names the press uses, comma separated)</span></label>
+    <input type="text" class="tk-input" id="tk-aliases" placeholder="HTTP2Shell, Brotli" autocomplete="off">
+    <label for="tk-products">Products <span class="tk-opt">(optional)</span></label>
+    <input type="text" class="tk-input" id="tk-products" placeholder="Google Brotli" autocomplete="off">
+    <div class="cx-notice tk-err" id="tk-form-err" role="alert" hidden></div>
+    <div class="tk-dlgfoot">
+      <button type="button" class="nx-btn" id="tk-cancel">Cancel</button>
+      <button type="submit" class="nx-btn nx-btn-primary" id="tk-create">Track it</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}<script src="/static/tracked.js?v={{ assets_version }}"></script>{% endblock %}

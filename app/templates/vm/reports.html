@@ -1,0 +1,1642 @@
+{% extends "vm/_base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_look.html" import accuracy_banner %}
+{% block title %}Posture{% endblock %}
+
+{% block content %}
+{# The period, the summary list and the trend chart are what the PDF export
+   reads from the page (#period, #summary li, #hero svg): moved, never renamed.
+   Built for a board / security working group reader: a RAG
+   strip first, then the sentences, then the trends that matter, known-exploited
+   CVEs, risk and governance, and the old detail tiles last.
+   Posture since the restructure: everyone's landing page, with
+   the top of the action queue and Patching counting servers too. "Where we
+   stand" is the first thing on it; the known-exploited banner and the tracked
+   events strip went: the known-exploited tile below has
+   the same CVEs, and Tracked events is in the rail. #}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Posture</h1></div>
+    <p class="nx-sub">Where we stand and what to act on first · <b>UK &amp; Ireland</b> · <span class="vmono" id="freshness">—</span></p>
+  </div>
+  <div class="nx-actions" id="rp-actions">
+  <label class="tglabel" for="period">Reporting period</label>
+  <select class="vmsel" id="period">
+    <option value="7" selected>Last 7 days</option>
+    <option value="14">Last 14 days</option>
+    <option value="30">Last 30 days</option>
+    <option value="90">Last quarter</option>
+    <option value="180">Last half-year</option>
+    <option value="99999">All time</option>
+  </select>
+  <button type="button" class="nx-btn nx-btn-ai" id="ai-btn" title="A short written summary of this period for the board, from this page's figures">{{ icon("spark", 16) }}Summarise with AI</button>
+  <button class="nx-btn nx-btn-primary" id="pdf">Export report (PDF)</button>
+  </div>
+</header>
+
+<section class="tile rep-rag" aria-labelledby="rag-h">
+  <div class="tile-head"><h2 id="rag-h">Where we stand</h2><span class="tile-note" id="rag-note">—</span></div>
+  {# Five placeholder cards, the number the strip always draws, so nothing
+     below jumps when it fills in. #}
+  <div class="rag-grid" id="rag">
+    <div class="rag is-pending"></div><div class="rag is-pending"></div><div class="rag is-pending"></div>
+    <div class="rag is-pending"></div><div class="rag is-pending"></div>
+  </div>
+  <details class="rag-how"><summary>How the ratings are set</summary><ul id="rag-rules"></ul></details>
+</section>
+
+<template id="demo-incident-template">
+<section class="tile rep-sumtile" id="demo-incident" aria-labelledby="demo-incident-title">
+  <div class="tile-head">
+    <h2 id="demo-incident-title">NemesIIS</h2>
+    <span class="tile-note">Fictional Acme incident · CVE-2026-142748</span>
+    <span class="nx-card-tools"><a class="nx-textbtn" href="/tracked">Open incident timeline →</a></span>
+  </div>
+  <ul class="rep-summary">
+    <li><strong>Compromised, contained</strong> · demo-iis-01 was isolated after an EDR alert. Preserve evidence, rebuild, and rotate application secrets.</li>
+    <li><strong>Vulnerable, investigating</strong> · demo-iis-02 awaits patching. The investigation has found no evidence of compromise so far.</li>
+    <li><strong>Patched, verified</strong> · demo-iis-03 passed its follow-up scan after the update.</li>
+  </ul>
+  <p class="rep-foot">Public reporting confirms exploitation of classic ASP.NET on .NET Framework. <a class="src" href="https://unit42.paloaltonetworks.com/nemesiis-cve-2026-142748/" target="_blank" rel="noopener noreferrer">Unit 42 threat brief</a> · <a class="src" href="/vm/exposure?q=demo-iis">View fictional hosts</a></p>
+</section>
+</template>
+
+{# The data-trust warning: hidden unless the latest accuracy check needs a look. #}
+{{ accuracy_banner() }}
+
+{# The AI summary (app/core/report_summary.py). Hidden until one is written
+   for the selected period. "Where we stand" comes first. #}
+<section class="tile rep-ai" id="ai-panel" aria-labelledby="ai-h" aria-live="polite" hidden>
+  <div class="tile-head"><h2 id="ai-h">{{ icon("spark", 16) }}AI summary</h2><span class="tile-note" id="ai-note">—</span>
+    <span class="nx-card-tools"><button type="button" class="nx-textbtn" id="ai-copy">Copy</button><button type="button" class="nx-textbtn" id="ai-regen">Regenerate</button></span></div>
+  <div id="ai-body"></div>
+  <p class="rep-foot" id="ai-foot"></p>
+</section>
+
+{# The top of the action queue (score.py's ranking), with the team each one
+   goes to from the raising-to matrix. The whole queue is on Queue. #}
+<section class="tile rep-act" aria-labelledby="act-h">
+  <div class="tile-head"><h2 id="act-h">Act on first</h2><span class="tile-note" id="act-note">—</span>
+    <span class="nx-card-tools"><a class="nx-textbtn" href="/queue">The whole queue →</a></span></div>
+  <div class="queue" id="act"><div class="loading">Loading…</div></div>
+</section>
+
+{# This month's Patch Tuesday at a glance: the one part of the Patch Tuesday
+   page that earns a place here. The page has the rest. #}
+<section class="tile rep-pt" aria-labelledby="pt-h">
+  <div class="tile-head"><h2 id="pt-h">{{ icon("patch_tuesday", 16) }}Patch Tuesday</h2><span class="tile-note" id="pt-note">—</span>
+    <span class="nx-card-tools"><a class="nx-textbtn" id="pt-go" href="/patch-tuesday">Open Patch Tuesday →</a></span></div>
+  <div id="pt-card" class="pt-card"><div class="loading">Loading…</div></div>
+</section>
+
+<section class="tile rep-sumtile">
+  <div class="tile-head"><h2>Executive summary</h2><span class="tile-note" id="sum-note">—</span></div>
+  {# Eight placeholder lines, because the summary always renders eight. A
+     single "Loading…" line grew on load and shoved the page down while
+     someone was already reading it. #}
+  <ul id="summary" class="rep-summary">
+    <li class="sumskel">&nbsp;</li><li class="sumskel">&nbsp;</li><li class="sumskel">&nbsp;</li>
+    <li class="sumskel">&nbsp;</li><li class="sumskel">&nbsp;</li><li class="sumskel">&nbsp;</li>
+    <li class="sumskel">&nbsp;</li><li class="sumskel">&nbsp;</li>
+  </ul>
+</section>
+
+<div class="repgrid">
+  <h2 class="rep-sec repfull">Trends</h2>
+  <section class="tile repfull" id="rep-hero" data-nx-auto>
+    <div class="tile-head"><h2>Hosts with a working exploit</h2><span class="tile-note" id="hero-note">—</span><span class="nx-card-tools"><button type="button" class="nx-textbtn" data-drill>View list</button><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div class="trend-head"><span class="trend-fig" id="hero-fig">—</span><span class="trend-delta" id="hero-delta">—</span></div>
+    <div id="hero" class="sparkwrap"></div>
+    <div class="trend-split" id="hero-split"></div>
+  </section>
+
+  {# The asset count, and why findings moved: assets leaving or
+     arriving, or assets still here getting patched. vm/trends.estate_change. #}
+  <section class="tile repfull" id="rep-estate" data-nx-auto>
+    <div class="tile-head"><h2>Estate and findings</h2><span class="tile-note" id="estate-note">—</span><span class="nx-card-tools"><button type="button" class="nx-textbtn" data-drill>View list</button><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div class="estate">
+      <div class="estate-count">
+        <div class="trend-head"><span class="trend-fig" id="estate-fig">—</span><span class="trend-delta" id="estate-delta">—</span></div>
+        <div id="estate-chart" class="sparkwrap"></div>
+      </div>
+      <div class="estate-why">
+        <div class="estate-bar"><span class="estate-lab">Why findings moved</span>
+          <div class="nx-seg" role="group" aria-label="Findings counted" id="estate-metric">
+            <button type="button" class="btn" data-m="critical" aria-pressed="true">Critical</button><button type="button" class="btn" data-m="severe" aria-pressed="false">Severe</button><button type="button" class="btn" data-m="all" aria-pressed="false">All</button>
+          </div></div>
+        <p class="estate-verdict" id="estate-verdict"></p>
+        <div class="estate-fall" id="estate-fall"><div class="loading">Loading…</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tile rep-trend" id="rep-raise" data-nx-auto>
+    <div class="tile-head"><h2>Patches past the Workplace IT cycle</h2><span class="tile-note">NinjaOne · to raise with Workplace IT</span><span class="nx-card-tools"><button type="button" class="nx-textbtn" data-drill>View list</button><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div class="trend-head"><span class="trend-fig" id="raise-fig">—</span><span class="trend-delta" id="raise-delta">—</span></div>
+    <div id="raise-chart" class="sparkwrap"></div>
+  </section>
+
+  <section class="tile rep-trend" id="rep-failed" data-nx-auto>
+    <div class="tile-head"><h2>Failed patch installs</h2><span class="tile-note">NinjaOne</span><span class="nx-card-tools"><button type="button" class="nx-textbtn" data-drill>View list</button><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div class="trend-head"><span class="trend-fig" id="failed-fig">—</span><span class="trend-delta" id="failed-delta">—</span></div>
+    <div id="failed-chart" class="sparkwrap"></div>
+  </section>
+
+  <section class="tile rep-trend" id="rep-cov" data-nx-auto>
+    <div class="tile-head"><h2>Insight agent coverage</h2><span class="tile-note">Rapid7</span><span class="nx-card-tools"><button type="button" class="nx-textbtn" data-drill>View list</button><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div class="trend-head"><span class="trend-fig" id="cov-fig">—</span><span class="trend-delta" id="cov-delta">—</span></div>
+    <div id="cov-chart" class="sparkwrap"></div>
+  </section>
+
+  <section class="tile rep-trend" id="rep-kevtrend" data-nx-auto>
+    <div class="tile-head"><h2>Known-exploited CVEs open</h2><span class="tile-note">one point per daily accuracy check</span><span class="nx-card-tools"><button type="button" class="nx-textbtn" data-drill>View list</button><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div class="trend-head"><span class="trend-fig" id="kevt-fig">—</span><span class="trend-delta" id="kevt-delta">—</span></div>
+    <div id="kevt-chart" class="sparkwrap"></div>
+  </section>
+
+  <h2 class="rep-sec repfull">Known-exploited vulnerabilities</h2>
+  <section class="tile repfull" id="rep-kev" data-nx-auto>
+    <div class="tile-head"><h2>Known-exploited CVEs on our hosts</h2><span class="tile-note" title="KEV: Known Exploited Vulnerabilities. CISA and VulnCheck each keep a list of CVEs seen attacked in the wild; a CVE on either counts here.">KEV: on CISA’s or VulnCheck’s list of CVEs attacked in the wild · open, judged vulnerable</span><span class="nx-card-tools"><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div class="rep-stats" id="kev-stats"><div class="loading">Loading…</div></div>
+    <div id="kev-table"></div>
+    <p class="rep-foot" id="kev-foot"></p>
+  </section>
+
+  <h2 class="rep-sec repfull">Risk &amp; governance</h2>
+  <section class="tile" id="rep-eol" data-nx-auto>
+    <div class="tile-head"><h2>End-of-life releases</h2><span class="tile-note">no vendor fixes any more</span><span class="nx-card-tools"><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div id="eol"><div class="loading">Loading…</div></div>
+  </section>
+
+  <section class="tile" id="rep-blind" data-nx-auto>
+    <div class="tile-head"><h2>No agent, no credentialed scan</h2><span class="tile-note">by Rapid7 site</span><span class="nx-card-tools"><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div id="blind"><div class="loading">Loading…</div></div>
+  </section>
+
+  <section class="tile" id="rep-answer" data-nx-auto>
+    <div class="tile-head"><h2>How much the board can answer</h2><span class="tile-note">share of tracked CVEs with a yes or no</span><span class="nx-card-tools"><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div id="answer"><div class="loading">Loading…</div></div>
+  </section>
+
+  <section class="tile" id="rep-decide" data-nx-auto>
+    <div class="tile-head"><h2>Risk decisions and data trust</h2><span class="tile-note">accepted risks · agreement with Rapid7</span><span class="nx-card-tools"><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div id="decide"><div class="loading">Loading…</div></div>
+  </section>
+
+  <h2 class="rep-sec repfull">Detail</h2>
+  <section class="tile" id="rep-dist" data-nx-auto>
+    <div class="tile-head"><h2>Risk-score distribution</h2><span class="tile-note">assets per band</span><span class="nx-card-tools"><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div id="dist"><div class="loading">Loading…</div></div>
+  </section>
+
+  <section class="tile" id="rep-types" data-nx-auto>
+    <div class="tile-head"><h2>Exposure by kind of host</h2><span class="tile-note">hosts with a working exploit</span><span class="nx-card-tools"><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div id="types"><div class="loading">Loading…</div></div>
+  </section>
+
+  <section class="tile" id="rep-aging" data-nx-auto>
+    <div class="tile-head"><h2>Patch backlog by age</h2><span class="tile-note">Workplace IT · outstanding</span><span class="nx-card-tools"><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div id="aging"><div class="loading">Loading…</div></div>
+  </section>
+
+  <section class="tile" id="rep-depts" data-nx-auto>
+    <div class="tile-head"><h2>Backlog by department</h2><span class="tile-note" id="depts-note">NinjaOne organisations</span><span class="nx-card-tools"><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div id="depts"><div class="loading">Loading…</div></div>
+  </section>
+
+  <section class="tile repfull" id="rep-top" data-nx-auto>
+    <div class="tile-head"><h2>Top 15 riskiest assets</h2><span class="tile-note">Rapid7 risk score · red: Rapid7 knows a working exploit</span><span class="nx-card-tools"><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
+    <div id="top"><div class="loading">Loading…</div></div>
+  </section>
+</div>
+
+{% endblock %}
+
+{% block vmscript %}
+<script nonce="{{ csp_nonce }}">
+/* Reports — the numbers someone else reads.
+
+   Three rules shape this page. First, a delta is meaningless without the window
+   it was measured over, so the period is stated on screen AND printed on the
+   PDF. Second, if the requested window is longer than the history actually
+   held, the page says so rather than quietly comparing against the oldest point
+   it has and calling that "since last quarter". Third, a trend only compares
+   like with like: history from before a change of scope (a tenant removed,
+   the asset count halved overnight) is not compared with after it.
+
+   Every rating says why, in words, beside its colour: this page is read aloud
+   in meetings and pasted into email as often as it is seen. */
+
+/* Use wider bands for high Rapid7 scores so the chart can show their spread. */
+const RISK_BANDS = [[0, 10000], [10000, 100000], [100000, 250000], [250000, 500000], [500000, 1000000], [1000000, Infinity]];
+/* "Under 1,000", "1,000–4,999", "25,000 and above": read aloud, "0k-1k" was not a band anyone says. */
+const bandLabel = (lo, hi) => (hi === Infinity ? `${num(lo)} and above` : !lo ? `Under ${num(hi)}` : `${num(lo)}–${num(hi - 1)}`);
+const TYPE_LABEL = { server: 'Servers', endpoint: 'Endpoints', other: 'Other devices' };
+/* NOT `history`: a top-level `let history` in a classic script shadows
+   window.history for every script on the page, and vm.js's viewState() needs
+   the real one to write the URL. */
+let assets = [], patches = [], snapshots = [], fetchedAt = null, intel = null;
+/* ManageEngine's server backlog (/api/server-patches/summary), for the
+   Patching light and the summary. null when it could not be read. */
+let servers = null;
+
+const outDays = (p) => Number(p.days_outstanding ?? p.age ?? 0);
+const isOut = (p) => p.status === 'missed' || p.status === 'failed';
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const day = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : ''; };
+const pct1 = (n, d) => (d ? Math.round((n / d) * 1000) / 10 : 0);
+const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : (many || `${one}s`)}`;
+/* An end-of-life release as people say it: "amazon-linux" 2 -> "Amazon Linux 2". */
+const relName = (r) => `${String(r.product || '').replace(/[-_]/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase())} ${r.cycle || ''}`.trim();
+/* jsPDF's built-in fonts: plain quotes and dashes print on every viewer. */
+const plain = (s) => String(s).replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/[—–]/g, '-');
+
+/* ------------------------------------------------------------ the ratings */
+
+/* One place for every threshold, with the words the page prints for it. The
+   board has no agreed targets yet; these are starting points to agree, not
+   policy, and the page says so. */
+const RAG_RULES = [
+  ['Exposure', 'Hosts with a working exploit, compared over the period: green if down 5% or more, amber if within 5%, red if up more than 5%.'],
+  ['Patching', 'Endpoints (Workplace IT, NinjaOne): share of outstanding patch items past the patch cycle. Servers (Cloud Ops, ManageEngine): share of missing patches out 30 days or more. Each is green under 10%, amber under 25%, red from 25%; the light is the worse of the two.'],
+  ['Coverage', 'Insight agent coverage, and hosts with neither an agent nor a credentialed scan: green at 95% or more with none of those, amber at 90% or more, red below 90%.'],
+  ['Known-exploited', 'KEV (Known Exploited Vulnerabilities) CVEs open on our hosts, from CISA’s and VulnCheck’s lists of CVEs attacked in the wild: green if none, amber if none is past CISA’s remediation date, red if any is.'],
+  ['End of life', 'Hosts on a release no vendor patches: green if none, amber under 2% of assets, red from 2%.'],
+];
+const RAG_WORD = { g: 'Green', a: 'Amber', r: 'Red', n: 'No data' };
+/* Where each status card goes: the page that owns the rows
+   behind it, opened on the matching view, or the tile further down here. */
+const RAG_LINK = {
+  Exposure: ['/vm/exposure?lens=exploit', 'Hosts with an exploit'],
+  Patching: ['/vm/patching?scope=all', 'Open Patching'],
+  Coverage: ['/vm/coverage?lens=agentless', 'Hosts without an agent'],
+  'Known-exploited': ['#rep-kev', 'See the list below'],
+  'End of life': ['#rep-eol', 'See the list below'],
+};
+/* The status icon: a shape per state, so the card reads without colour. */
+const RAG_ICON = {
+  g: '<path d="M4 8.5l2.6 2.6L12 5.6"/>',
+  a: '<path d="M8 4.5v4.2"/><path d="M8 11.4v.1"/>',
+  r: '<path d="M5.2 5.2l5.6 5.6M10.8 5.2l-5.6 5.6"/>',
+  n: '<path d="M4.5 8h7"/>',
+};
+const ragIcon = (rag) => `<span class="rag-ico" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${RAG_ICON[rag]}</svg></span>`;
+
+/* A card's trend line: the period's points, no axes (the Trends tiles below
+   carry those). Neutral when there is not enough history yet. */
+function ragSpark(vals, label) {
+  if (!vals || vals.length < 2) return '<div class="rag-nospark">Trend builds with each daily refresh</div>';
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  /* A 1% wobble must not draw as a cliff: the scale spans at least a fifth
+     of the value. */
+  const span = Math.max(hi - lo, Math.abs(hi) * 0.2, 1);
+  const mid = (hi + lo) / 2;
+  lo = mid - span / 2; hi = mid + span / 2;
+  const X = (i) => (i / (vals.length - 1)) * 120;
+  const Y = (v) => 30 - ((v - lo) / (hi - lo)) * 26;
+  const pts = vals.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  return `<svg class="rag-spark" viewBox="0 0 120 34" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">
+    <line class="base" x1="0" y1="33" x2="120" y2="33"/>
+    <polygon class="ar" points="0,33 ${pts} 120,33"/><polyline class="ln" points="${pts}"/></svg>`;
+}
+
+/* The direction of travel, as an arrow and a size, coloured only when it is
+   better or worse. */
+function ragDelta(vals, betterDown = true, unit = '') {
+  if (!vals || vals.length < 2) return '';
+  const a = vals[0], b = vals[vals.length - 1], d = b - a;
+  if (Math.abs(d) < 1e-9) return '<span class="rag-delta" title="Over the period">→ steady</span>';
+  const good = betterDown ? d < 0 : d > 0;
+  const size = unit === '%' ? `${Math.abs(Math.round(d * 10) / 10)} pts`
+    : a ? `${Math.abs(Math.round((d / a) * 100))}%` : num(Math.abs(d));
+  return `<span class="rag-delta ${good ? 'better' : 'worse'}" title="Over the period, ${good ? 'better' : 'worse'}">${d < 0 ? '▼' : '▲'} ${size}</span>`;
+}
+
+/* -------------------------------------------------------------- history */
+
+/* Where like-for-like history starts: after the last overnight drop of more
+   than 30% in assets (a tenant leaving, say). A real estate
+   does not halve in a day; a change of scope does. */
+function likeForLike() {
+  /* A day with no Rapid7 point (the sweep did not run) is a
+     gap, not a change of scope: it read as 0 assets, cut every trend to five
+     days and blamed the US estate. Only days that have a count are compared,
+     each with the last day before it that had one. */
+  let start = 0, prev = 0;
+  for (let i = 0; i < snapshots.length; i += 1) {
+    const a = ((snapshots[i].rapid7 || {}).assets) || 0;
+    if (!a) continue;
+    if (prev && a < 0.7 * prev) start = i;
+    prev = a;
+  }
+  return { points: snapshots.slice(start), cut: start ? snapshots[start].date : null };
+}
+
+function periodInfo(days) {
+  const L = likeForLike();
+  const dates = L.points.map((h) => h.date).filter(Boolean);
+  if (dates.length < 2) {
+    return { label: days >= 99999 ? 'all time' : `last ${days} days`, points: L.points, since: '', span: 0,
+      note: 'Only one snapshot of history is held, so no change can be measured yet. History accumulates one point per refresh.' };
+  }
+  const latest = new Date(dates[dates.length - 1]);
+  const span = (latest - new Date(dates[0])) / 86400000;
+  const wanted = days >= 99999 ? span : days;
+  const points = L.points.filter((h) => (latest - new Date(h.date)) / 86400000 <= wanted);
+  const short = days < 99999 && span < days;
+  const notes = [];
+  if (short) notes.push(`Only ${Math.round(span)} days of comparable history are held, so changes are measured over that, not ${days} days.`);
+  if (L.cut && (short || days >= 99999)) notes.push(`History before ${day(L.cut)} included the US estate, since removed, so trends start there.`);
+  const first = points.length ? points[0].date : null;
+  return {
+    label: days >= 99999 ? `since ${day(dates[0])}` : `last ${days} days`,
+    points, note: notes.join(' '), since: first ? `since ${day(first)}` : '',
+    /* The dates the comparison actually spans, for the PDF and the AI. */
+    first, last: dates[dates.length - 1], short, cut: L.cut,
+    span: first ? Math.round((latest - new Date(first)) / 86400000) : 0,
+  };
+}
+
+function series(points, source, key) {
+  return points.map((h) => (h[source] && h[source][key] != null ? h[source][key] : null)).filter((v) => v != null);
+}
+const typeSeries = (points, type) => points.map((h) => (((h.rapid7 || {}).by_type || {})[type] || {}).exploited)
+  .filter((v) => v != null);
+
+function delta(vals) {
+  if (vals.length < 2) return null;
+  return vals[vals.length - 1] - vals[0];
+}
+function rel(vals) {
+  if (vals.length < 2 || !vals[0]) return null;
+  return (vals[vals.length - 1] - vals[0]) / vals[0];
+}
+
+/* A direction word, the size, and whether that is good or bad IN WORDS. */
+function deltaText(d, betterDown = true, unit = '') {
+  if (d == null) return 'no change measurable yet';
+  if (Math.abs(d) < 1e-9) return 'unchanged over the period';
+  const dir = d > 0 ? 'up' : 'down';
+  const good = betterDown ? d < 0 : d > 0;
+  const size = unit === '%' ? `${Math.abs(Math.round(d * 10) / 10)} points` : num(Math.abs(d));
+  return `${dir} ${size} over the period (${good ? 'better' : 'worse'})`;
+}
+
+/* --------------------------------------------------------------- facts */
+
+function facts(P) {
+  const last = snapshots.length ? snapshots[snapshots.length - 1] : {};
+  const eol = (intel && intel.eol) || {};
+  return {
+    expl: assets.filter((a) => (a.exploits || 0) > 0).length,
+    agent: assets.filter((a) => a.has_agent).length,
+    out: patches.filter(isOut),
+    failed: patches.filter((p) => p.status === 'failed').length,
+    toRaise: ((last.ninja || {}).to_raise) ?? null,
+    srv: servers && servers.loaded ? servers : null,
+    k: (intel && intel.kev) || null,
+    g: (intel && intel.governance) || {},
+    eol,
+    eolHosts: eol.hosts ?? (eol.releases || []).reduce((n, r) => n + (r.hosts || 0), 0),
+    explSeries: series(P.points, 'rapid7', 'exploited'),
+    types: ((last.rapid7 || {}).by_type) || {},
+  };
+}
+
+/* "(all external addresses)" when every unscanned site is an External one:
+   the usual case, and a different conversation from unscanned servers. */
+function blindWhere(g) {
+  const sites = g.blind_sites || [];
+  return sites.length && sites.every((s) => /^external\b/i.test(s.site)) ? ' (all in external sites)' : '';
+}
+
+function ratings(F) {
+  const R = [];
+  const ch = rel(F.explSeries);
+  R.push({ area: 'Exposure', fig: num(F.expl), sub: 'hosts with a working exploit',
+    rag: ch == null ? 'a' : ch <= -0.05 ? 'g' : ch > 0.05 ? 'r' : 'a',
+    why: ch == null ? 'Not enough history to see a direction yet.'
+      : `${ch < 0 ? 'Down' : 'Up'} ${Math.abs(Math.round(ch * 100))}% over the period; ${pct(F.expl, assets.length)}% of assets.` });
+
+  /* Endpoints and servers, each against the same thresholds; the light is
+     the worse of the two and the words name both, so a red says which. */
+  const band = (x) => (x == null ? null : x < 0.10 ? 'g' : x < 0.25 ? 'a' : 'r');
+  const share = F.toRaise != null && F.out.length ? F.toRaise / F.out.length : null;
+  const S = F.srv;
+  const sShare = S ? (S.outstanding ? S.overdue / S.outstanding : 0) : null;
+  const bands = [band(share), band(sShare)].filter(Boolean);
+  const worst = bands.includes('r') ? 'r' : bands.includes('a') ? 'a' : bands.length ? 'g' : 'n';
+  const late = (F.toRaise ?? 0) + (S ? S.overdue : 0);
+  R.push({ area: 'Patching', fig: share == null && !S ? '—' : num(late), sub: 'patch items past the cycle',
+    rag: worst,
+    why: share == null && !S ? 'No NinjaOne or ManageEngine data held.'
+      : [share == null ? 'Endpoints: no NinjaOne data held'
+        : `Endpoints (Workplace IT): ${num(F.toRaise)} of ${num(F.out.length)} outstanding items are past the cycle (${Math.round(share * 100)}%)`,
+      !S ? 'servers: no ManageEngine data held'
+        : `servers (Cloud Ops): ${num(S.overdue)} of ${num(S.outstanding)} missing patches are out ${S.overdue_days}+ days (${Math.round(sShare * 100)}%)`,
+      ].join('; ') + `; ${plural(F.failed + (S ? S.failed : 0), 'failed install')}.${S && S.stale ? ` ManageEngine's last pull is ${freshLabel(S.fetched_at)}.` : ''}` });
+
+  const cov = assets.length ? F.agent / assets.length : null;
+  const blind = F.g.blind_hosts ?? null;
+  R.push({ area: 'Coverage', fig: cov == null ? '—' : `${pct1(F.agent, assets.length)}%`, sub: 'with the Insight agent',
+    rag: cov == null ? 'n' : cov >= 0.95 && !blind ? 'g' : cov >= 0.90 ? 'a' : 'r',
+    why: cov == null ? 'No Rapid7 data held.'
+      : `${num(assets.length - F.agent)} without the agent${blind != null ? `; ${num(blind)} with neither an agent nor a credentialed scan` : ''}.` });
+
+  const k = F.k;
+  R.push({ area: 'Known-exploited', fig: k ? num(k.cves) : '—', sub: 'KEV CVEs open on our hosts',
+    rag: !k ? 'n' : !k.cves ? 'g' : k.past_due ? 'r' : 'a',
+    why: !k ? 'The board’s data could not be read.'
+      : !k.cves ? 'None open.'
+        : `${num(k.past_due)} past CISA’s remediation date; ${num(k.ransomware)} linked to ransomware.` });
+
+  const eolShare = assets.length ? F.eolHosts / assets.length : null;
+  R.push({ area: 'End of life', fig: intel ? num(F.eolHosts) : '—', sub: 'hosts on an unpatched release',
+    rag: !intel || eolShare == null ? 'n' : !F.eolHosts ? 'g' : eolShare < 0.02 ? 'a' : 'r',
+    why: !intel ? 'The board’s data could not be read.'
+      : !F.eolHosts ? 'None.'
+        : `${(F.eol.releases || []).slice(0, 3).map((r) => `${relName(r)} ×${num(r.hosts)}`).join(', ')}.` });
+  return R;
+}
+
+/* --------------------------------------------------------------- render */
+
+const coverageSeries = (points) => points.map((h) => { const r = h.rapid7 || {}; return r.assets ? pct1(r.with_agent || 0, r.assets) : null; })
+  .filter((v) => v != null);
+
+/* The five trends, once: the tiles draw them and the PDF draws them. `print`
+   is each one's colour on paper. */
+function trendData(P, F, days) {
+  const kt = ((intel && intel.kev_trend) || []).filter((p) => days >= 99999
+    || (Date.now() - new Date(p.date)) / 86400000 <= days + 1);
+  return [
+    { key: 'hero', title: 'Hosts with a working exploit', vals: F.explSeries, current: F.expl,
+      label: 'hosts with a working exploit over time', color: 'var(--sev-crit)', print: [198, 40, 40] },
+    { key: 'raise', title: 'Patches past the Workplace IT cycle', vals: series(P.points, 'ninja', 'to_raise'),
+      label: 'patches past the Workplace IT cycle over time', color: 'var(--sev-sev)', print: [214, 110, 0] },
+    { key: 'failed', title: 'Failed patch installs', vals: series(P.points, 'ninja', 'failed'),
+      label: 'failed patch installs over time', color: 'var(--sev-sev)', print: [214, 110, 0] },
+    { key: 'cov', title: 'Insight agent coverage', vals: coverageSeries(P.points), betterDown: false, unit: '%',
+      current: assets.length ? pct1(F.agent, assets.length) : null,
+      label: 'agent coverage over time', color: 'var(--good)', print: [46, 125, 50] },
+    { key: 'kevt', title: 'Known-exploited CVEs open', vals: kt.map((p) => p.cves), dates: kt.map((p) => p.date),
+      current: F.k ? F.k.cves : null, empty: 'Recording started 9 Nov 2026 - one point per daily refresh',
+      label: 'known-exploited CVEs open over time', color: 'var(--sev-crit)', print: [198, 40, 40] },
+  ];
+}
+
+function trendTile(prefix, vals, { betterDown = true, unit = '', label, color, current, chart }) {
+  const cur = current != null ? current : vals[vals.length - 1];
+  const d = delta(vals);
+  $(`#${prefix}-fig`).textContent = cur == null ? '—' : (unit === '%' ? `${cur}%` : num(cur));
+  $(`#${prefix}-delta`).textContent = deltaText(d, betterDown, unit);
+  $(`#${prefix}-delta`).className = 'trend-delta' + (d == null || Math.abs(d) < 1e-9 ? ''
+    : ((betterDown ? d < 0 : d > 0) ? ' better' : ' worse'));
+  const el = prefix === 'hero' ? $('#hero') : $(`#${prefix}-chart`);
+  /* The chart card (look.js nxTrendChart): dated points, every series. */
+  if (chart && typeof nxTrendChart === 'function') {
+    nxTrendChart(el, { h: prefix === 'hero' ? 210 : 150, unit, betterDown, label, ...chart });
+    return;
+  }
+  sparkline(el, vals, {
+    h: prefix === 'hero' ? 120 : 64, label, color,
+    emptyLabel: 'not enough history yet — one point per refresh',
+    tipFmt: (v) => (unit === '%' ? `${v}%` : num(v)),
+  });
+}
+
+/* The chart cards' series, dated, from the period's snapshots. A day a
+   source did not report is a gap in its line, not a zero. */
+function chartSeries(P, days) {
+  const pts = P.points;
+  const dates = pts.map((h) => h.date);
+  const pick = (src, key) => pts.map((h) => (h[src] && h[src][key] != null ? h[src][key] : null));
+  const byType = (t) => pts.map((h) => { const v = (((h.rapid7 || {}).by_type || {})[t] || {}).exploited; return v == null ? null : v; });
+  const cov = pts.map((h) => { const r = h.rapid7 || {}; return r.assets ? pct1(r.with_agent || 0, r.assets) : null; });
+  const kt = ((intel && intel.kev_trend) || []).filter((p) => days >= 99999 || (Date.now() - new Date(p.date)) / 86400000 <= days + 1);
+  const srv = (key) => { const v = pick('manageengine', key); return v.filter((x) => x != null).length >= 2 ? v : null; };
+  const extra = (name, vals, color) => (vals ? [{ name, vals, color }] : []);
+  return {
+    hero: { dates, series: [
+      { name: 'All hosts', vals: pick('rapid7', 'exploited'), color: 'var(--sev-crit)' },
+      { name: 'Servers', vals: byType('server'), color: 'var(--accent)' },
+      { name: 'Endpoints', vals: byType('endpoint'), color: 'var(--viz-2, #9AA7F0)' },
+      { name: 'Other devices', vals: byType('other'), color: 'var(--ink-3)' },
+    ].filter((s, i) => i === 0 || s.vals.some((v) => v != null)) },
+    raise: { dates, series: [{ name: 'Endpoints past the cycle', vals: pick('ninja', 'to_raise'), color: 'var(--sev-sev)' },
+      ...extra('Servers out 30+ days', srv('overdue'), 'var(--accent)').map((s) => ({ ...s, hidden: true }))],
+      empty: 'Not enough history yet: one point per daily refresh' },
+    failed: { dates, series: [{ name: 'Endpoints', vals: pick('ninja', 'failed'), color: 'var(--sev-sev)' },
+      ...extra('Servers', srv('failed'), 'var(--accent)')] },
+    cov: { dates, series: [{ name: 'Insight agent coverage', vals: cov, color: 'var(--good)' }] },
+    kevt: { dates: kt.map((p) => p.date), series: [{ name: 'Known-exploited CVEs open', vals: kt.map((p) => p.cves), color: 'var(--sev-crit)' }],
+      empty: 'Recording started 9 Nov 2026: one point per daily refresh' },
+  };
+}
+
+function render() {
+  const days = Number($('#period').value);
+  const P = periodInfo(days);
+  const F = facts(P);
+
+  /* The RAG strip: neutral cards, state in the icon and chip, then the
+     direction and the period's trend. */
+  const R = ratings(F);
+  const T0 = trendData(P, F, days);
+  const both = P.points.filter((h) => h.ninja && h.manageengine && h.ninja.to_raise != null);
+  const patchVals = both.length >= 2 ? both.map((h) => h.ninja.to_raise + (h.manageengine.overdue || 0)) : T0[1].vals;
+  const eolVals = (((intel && intel.eol) || {}).trend || []).map((p) => p.hosts);
+  const TREND = {
+    Exposure: { vals: T0[0].vals, label: 'Hosts with a working exploit over the period' },
+    Patching: { vals: patchVals, label: both.length >= 2 ? 'Endpoint and server items past the cycle over the period'
+      : 'Endpoint items past the cycle over the period', cap: both.length >= 2 ? '' : 'Line: endpoints only until server history builds' },
+    Coverage: { vals: T0[3].vals, betterDown: false, unit: '%', label: 'Insight agent coverage over the period' },
+    'Known-exploited': { vals: T0[4].vals, label: 'Known-exploited CVEs open, one point per daily check' },
+    'End of life': { vals: eolVals, label: 'Hosts on an end-of-life release' },
+  };
+  $('#rag').innerHTML = R.map((r) => {
+    const t = TREND[r.area] || {};
+    const go = RAG_LINK[r.area];
+    return `<${go ? `a href="${go[0]}"` : 'div'} class="rag is-${r.rag}">
+      <div class="rag-top">${ragIcon(r.rag)}<span class="rag-area">${esc(r.area)}</span><span class="rag-chip">${RAG_WORD[r.rag]}</span></div>
+      <div class="rag-figrow"><span class="rag-fig">${esc(r.fig)}</span>${ragDelta(t.vals, t.betterDown !== false, t.unit || '')}</div>
+      <div class="rag-sub">${esc(r.sub)}</div>
+      ${ragSpark(t.vals, t.label || r.area)}${t.cap ? `<div class="rag-spark-cap">${esc(t.cap)}</div>` : ''}
+      <p class="rag-why">${esc(r.why)}</p>${go ? `<span class="rag-go">${esc(go[1])} →</span>` : ''}</${go ? 'a' : 'div'}>`;
+  }).join('');
+  const count = (c) => R.filter((r) => r.rag === c).length;
+  $('#rag-note').textContent = `${count('r')} red · ${count('a')} amber · ${count('g')} green · ${P.label}`;
+  $('#rag-rules').innerHTML = RAG_RULES.map(([a, t]) => `<li><b>${esc(a)}.</b> ${esc(t)}</li>`).join('')
+    + '<li>These are starting thresholds, not agreed targets. They sit in one list at the top of this page’s script.</li>';
+
+  /* Executive summary: the same facts as the strip, said as sentences, because
+     the people this page is for read sentences and not KPI grids. */
+  const k = F.k;
+  const split = ['server', 'endpoint'].filter((t) => F.types[t])
+    .map((t) => `${num(F.types[t].exploited)} ${TYPE_LABEL[t].toLowerCase()}`).join(', ');
+  const acc = F.g.accuracy;
+  const dec = F.g.decisions;
+  $('#summary').innerHTML = [
+    `${num(assets.length)} assets assessed across the UK &amp; Ireland estate. Overall: ${count('r')} red, ${count('a')} amber, ${count('g')} green.`,
+    `${num(F.expl)} hosts (${pct(F.expl, assets.length)}%) carry a finding with working exploit code${split ? ` (${esc(split)})` : ''}; ${deltaText(delta(F.explSeries))}.`,
+    k ? `${num(k.cves)} known-exploited CVEs are open on our hosts (${num(k.cisa)} on CISA’s list); ${num(k.past_due)} are past CISA’s remediation date and ${num(k.ransomware)} are linked to ransomware.${
+      k.new_in_period != null ? ` ${num(k.new_in_period)} first appeared this period.` : ''}`
+      : 'Known-exploited CVEs: the board’s data could not be read.',
+    `${num(F.out.length)} Workplace IT endpoint patch items outstanding${F.toRaise != null ? `; ${num(F.toRaise)} are past the patch cycle` : ''} and ${num(F.failed)} have failed to install.`,
+    F.srv ? `${num(F.srv.outstanding)} Cloud Ops server patches missing across ${plural(F.srv.servers_behind, 'server')} of ${num(F.srv.servers)}; ${num(F.srv.overdue)} are out ${F.srv.overdue_days} days or more (on ${plural(F.srv.servers_overdue, 'server')}) and ${num(F.srv.failed)} have failed to install.`
+      : 'Server patching: ManageEngine’s data could not be read.',
+    `Insight agent coverage is ${pct1(F.agent, assets.length)}%${F.g.blind_hosts ? `; ${plural(F.g.blind_hosts, 'host')}${blindWhere(F.g)} ${F.g.blind_hosts === 1 ? 'has' : 'have'} neither an agent nor a credentialed scan` : ''}.`,
+    intel ? `${plural(F.eolHosts, 'host runs', 'hosts run')} a release its vendor no longer patches.${dec ? ` ${plural(dec.accepted, 'risk acceptance')} recorded${dec.overdue_reviews ? `, ${num(dec.overdue_reviews)} overdue for review` : ''}.` : ''}`
+      : 'End of life and risk decisions: the board’s data could not be read.',
+    acc && acc.kev_agreement_pct != null
+      ? `Data trust: the board agrees with Rapid7 on ${acc.kev_agreement_pct}% of the ${num(acc.kev_compared)} known-exploited CVEs it could compare${acc.beyond_agreement_pct != null ? `, and ${acc.beyond_agreement_pct}% of ${num(acc.beyond_compared)} others` : ''} (checked ${day(acc.finished_at)}).`
+      : 'Data trust: no accuracy check on record.',
+  ].map((l) => `<li>${l}</li>`).join('');
+  $('#sum-note').textContent = P.label;
+
+  /* Trends */
+  const T = trendData(P, F, days);
+  const C = chartSeries(P, days);
+  T.forEach((t) => trendTile(t.key, t.vals, { ...t, chart: C[t.key] }));
+  $('#hero-note').textContent = `${F.explSeries.length} snapshots · ${P.since || P.label}`;
+  $('#hero-split').innerHTML = ['server', 'endpoint', 'other'].map((t) => {
+    const v = typeSeries(P.points, t);
+    if (!v.length) return '';
+    return `<span><b>${esc(TYPE_LABEL[t])}</b> ${num(v[v.length - 1])} <span class="dim">· ${esc(deltaText(delta(v)).replace(' over the period', ''))}</span></span>`;
+  }).join('');
+
+  renderEstateCount(P);
+  renderEstate();
+  renderKev(F);
+  renderGovernance(F);
+  renderDetail(F);
+}
+
+function renderKev(F) {
+  const k = F.k;
+  if (!k) {
+    $('#kev-stats').innerHTML = '<div class="emptystate panel"><b>The board’s known-exploited data could not be read.</b></div>';
+    return;
+  }
+  const stat = (v, l, cls) => `<div class="rep-stat${cls ? ` ${cls}` : ''}"><b>${v}</b><span>${l}</span></div>`;
+  $('#kev-stats').innerHTML = [
+    stat(num(k.cves), 'KEV CVEs open'),
+    stat(num(k.past_due), 'past CISA’s remediation date', k.past_due ? 'bad' : ''),
+    stat(num(k.ransomware), 'linked to ransomware', k.ransomware ? 'bad' : ''),
+    stat(num(k.cisa), 'on CISA’s list'),
+    stat(num(k.vulncheck_only), 'on VulnCheck’s only'),
+    k.new_in_period != null ? stat(num(k.new_in_period), 'first seen this period') : '',
+    k.added_to_kev_in_period != null ? stat(num(k.added_to_kev_in_period), 'added to KEV this period') : '',
+  ].join('');
+  lastKevF = F;
+  const rows = k.top || [];
+  /* Evidence and EPSS, from the board's own finding rows, read
+     once: what the known-exploited banner showed before it left Posture. */
+  const rich = (cve) => (kevRich && kevRich.get(cve)) || null;
+  const epss = (x) => (x && x.epss_score != null ? fmtEpss(x.epss_score) : '<span class="dim">—</span>');
+  const evidence = (x) => (x ? `${esc(x.decided || '—')}${nxSourcesText(x.src) ? `<div class="dim">${esc(nxSourcesText(x.src))}</div>` : ''}`
+    : `<span class="dim">${kevRich === null ? 'Loading…' : '—'}</span>`);
+  $('#kev-table').innerHTML = rows.length ? `<div class="rep-tablewrap"><table class="vt rep-kev">
+    <thead><tr><th>CVE</th><th>Product</th><th class="num">Hosts</th><th>Evidence</th><th class="num">EPSS</th><th>List</th><th>CISA date</th><th class="num">Open</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr class="clickable">
+      <td><button type="button" class="nx-cvebtn" data-cve="${esc(r.cve_id)}" title="Which hosts, and why each one">${esc(r.cve_id)}</button>${
+        r.ransomware ? ' <span class="nx-flag">Ransomware</span>' : ''}</td>
+      <td>${esc(r.product || '—')}</td>
+      <td class="num">${num(r.hosts)}<div class="dim">${esc((rich(r.cve_id) || {}).split || (r.planes.length > 1 ? 'corporate + product' : r.planes[0] || ''))}</div></td>
+      <td class="rep-evid">${evidence(rich(r.cve_id))}</td>
+      <td class="num">${epss(rich(r.cve_id))}</td>
+      <td>${r.list === 'cisa' ? 'CISA' : 'VulnCheck'}</td>
+      <td>${r.due_date ? `${esc(day(r.due_date))}${r.past_due ? ' <span class="worse">passed</span>' : ''}` : '<span class="dim">—</span>'}</td>
+      <td class="num">${r.days_open != null ? `${num(r.days_open)}d` : '—'}</td></tr>`).join('')}</tbody></table></div>` : '';
+  $('#kev-foot').textContent = `The ${num(rows.length)} largest by hosts. Hosts are counted per CVE and never added across CVEs, because one machine with five CVEs is still one machine. `
+    + `“Open” counts from when the board first saw it. The board started on ${day(k.oldest_first_seen) || 'its first run'}, so nothing can show as older. `
+    + 'CISA’s date is the US federal remediation deadline, used here as the public yardstick. '
+    + 'Evidence is how the board decided the hosts are vulnerable; EPSS is the chance of exploitation in the next 30 days. Open a row for its hosts.';
+}
+
+function renderGovernance(F) {
+  const g = F.g;
+  if (!intel) {
+    ['#eol', '#blind', '#answer', '#decide'].forEach((id) => {
+      $(id).innerHTML = '<div class="emptystate panel"><b>The board’s data could not be read.</b></div>';
+    });
+    return;
+  }
+  const rels = F.eol.releases || [];
+  const et = F.eol.trend || [];
+  const most = Math.max(1, ...rels.map((x) => x.hosts || 0));
+  $('#eol').innerHTML = `<div class="trend-head"><span class="trend-fig">${num(F.eolHosts)}</span><span class="trend-delta">${
+    et.length >= 2 ? esc(deltaText(et[et.length - 1].hosts - et[0].hosts).replace('over the period', `since ${day(et[0].date)}`)) : 'hosts'}</span></div>`
+    + (rels.length ? `<div class="bars">${rels.map((r) => `<div class="barrow"><div class="barlab"><span>${esc(relName(r))}
+      <span class="dim">· support ended ${esc(day(r.eol))}</span></span><b>${num(r.hosts)}</b></div>
+      <div class="bartrack"><div class="barfill" style="width:${Math.max(4, Math.round(((r.hosts || 0) / most) * 100))}%;background:var(--sev-sev)"></div></div></div>`).join('')}</div>`
+      : '<div class="emptystate panel"><b>Nothing on an end-of-life release.</b></div>');
+
+  const sites = g.blind_sites || [];
+  barChart($('#blind'), sites.map((s) => ({ label: s.site, value: s.unscanned, note: `of ${num(s.known)} known`, color: 'var(--sev-sev)' })));
+  const siteSum = sites.reduce((n, s) => n + (s.unscanned || 0), 0);
+  $('#blind').insertAdjacentHTML('afterbegin', `<div class="trend-head"><span class="trend-fig">${num(g.blind_hosts || 0)}</span><span class="trend-delta">hosts with no agent and no credentialed scan</span></div>`
+    + (siteSum > (g.blind_hosts || 0) ? `<p class="rep-foot">The sites add to ${num(siteSum)}: a host in more than one Rapid7 site counts in each.</p>` : ''));
+  if (!sites.length) $('#blind').insertAdjacentHTML('beforeend', '<div class="emptystate panel"><b>Every known host is scanned.</b></div>');
+
+  barChart($('#answer'), (g.planes || []).map((p) => ({ label: p.label, value: p.answerable_pct, note: `${num(p.answered)} of ${num(p.tracked)} tracked CVEs`, color: 'var(--viz)' })));
+  $$('#answer .barrow b').forEach((b) => { b.textContent += '%'; });
+  $('#answer').insertAdjacentHTML('beforeend', '<p class="rep-foot">The rest are tracked but can’t be settled either way: the version isn’t known, or nothing reports the product. The two planes are never averaged.</p>');
+
+  const d = g.decisions || {};
+  const a = g.accuracy;
+  $('#decide').innerHTML = `<div class="rep-stats">
+      <div class="rep-stat"><b>${num(d.accepted || 0)}</b><span>risks accepted</span></div>
+      <div class="rep-stat${d.overdue_reviews ? ' bad' : ''}"><b>${num(d.overdue_reviews || 0)}</b><span>acceptances overdue for review</span></div>
+      <div class="rep-stat"><b>${num(d.closed || 0)}</b><span>closed by a decision</span></div>
+      <div class="rep-stat"><b>${a && a.kev_agreement_pct != null ? `${a.kev_agreement_pct}%` : '—'}</b><span>agreement with Rapid7 on KEV</span></div>
+    </div>
+    <p class="rep-foot">${d.accepted ? '' : 'No risk acceptances are recorded on the board. An accepted risk belongs on the Queue with a reason and a review date, so it shows here and expires rather than being forgotten. '}${
+      a ? `Accuracy check ${esc(day(a.finished_at))}: ${num(a.kev_compared)} KEV CVEs compared with Rapid7${a.beyond_agreement_pct != null ? `, and ${num(a.beyond_compared)} others at ${a.beyond_agreement_pct}%` : ''}.` : 'No accuracy check on record.'}</p>`;
+}
+
+function renderDetail(F) {
+  barChart($('#dist'), RISK_BANDS.map(([lo, hi]) => ({
+    label: bandLabel(lo, hi),
+    value: assets.filter((a) => (a.risk_score || 0) >= lo && (a.risk_score || 0) < hi).length,
+    color: lo >= 10000 ? 'var(--sev-crit)' : lo >= 5000 ? 'var(--sev-sev)' : 'var(--viz)',
+  })));
+
+  const kinds = ['server', 'endpoint', 'other'].filter((t) => F.types[t]);
+  barChart($('#types'), kinds.map((t) => ({
+    label: `${TYPE_LABEL[t]} · ${pct(F.types[t].exploited, F.types[t].assets)}% of ${num(F.types[t].assets)}`,
+    value: F.types[t].exploited, color: t === 'server' ? 'var(--sev-crit)' : 'var(--sev-sev)' })));
+  if (!kinds.length) $('#types').innerHTML = '<div class="emptystate panel"><b>No snapshot holds a split by kind yet.</b></div>';
+
+  const buckets = [[0, 7], [7, 14], [14, 30], [30, Infinity]];
+  barChart($('#aging'), buckets.map(([lo, hi]) => ({
+    label: hi === Infinity ? `${lo}d and older` : `${lo}–${hi}d`,
+    value: F.out.filter((p) => outDays(p) >= lo && outDays(p) < hi).length,
+    color: lo >= 14 ? 'var(--sev-crit)' : lo >= 7 ? 'var(--sev-sev)' : 'var(--viz)',
+  })));
+
+  const byDept = {};
+  F.out.forEach((p) => { const key = p.dept || '(none)'; byDept[key] = (byDept[key] || 0) + 1; });
+  const depts = Object.entries(byDept).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const nDepts = Object.keys(byDept).length;
+  $('#depts-note').textContent = nDepts > depts.length
+    ? `top ${num(depts.length)} of ${num(nDepts)} NinjaOne organisations` : `${countOf(nDepts, 'NinjaOne organisation')}`;
+  barChart($('#depts'), depts.map(([key, v]) => ({ label: key, value: v, color: 'var(--viz-2)' })));
+  if (!depts.length) $('#depts').innerHTML = '<div class="emptystate panel"><b>No outstanding Workplace IT items.</b></div>';
+
+  const top = assets.slice().sort((a, b) => (b.risk_score || 0) - (a.risk_score || 0)).slice(0, 15);
+  const maxRisk = Math.max(1, ...top.map((a) => a.risk_score || 0));
+  $('#top').innerHTML = top.length ? `<div class="bars">${top.map((a) => `
+    <div class="barrow">
+      <div class="barlab">
+        <span><a class="src" href="/vm/exposure?q=${encodeURIComponent(String(a.host_name || '').toLowerCase())}">${esc(a.host_name || a.rapid7_id)}</a>
+          <span style="color:var(--ink-3)">${esc(a.owner || 'no owner')}</span></span>
+        <b>${num(a.risk_score || 0)}</b>
+      </div>
+      <div class="bartrack"><div class="barfill" style="width:${Math.max(2, Math.round((a.risk_score || 0) / maxRisk * 100))}%;
+        background:${(a.exploits || 0) > 0 ? 'var(--sev-crit)' : 'var(--viz)'}"></div></div>
+    </div>`).join('')}</div>`
+    : '<div class="emptystate panel"><b>No Rapid7 data cached.</b></div>';
+}
+
+/* ------------------------------------------------------------ AI summary */
+
+/* "Summarise with AI" (app/core/report_summary.py). The page sends only its
+   aggregate figures, through a fixed schema the server re-checks: counts,
+   percentages, dates and ratings. Never a hostname, an IP or client data. The
+   server adds the board's own KEV and governance figures, and marks any number
+   in the reply that is not in what was sent. */
+const ai = { configured: false, busy: false, byDays: {} };
+const isoDay = (d) => (d ? String(d).slice(0, 10) : null);
+const ends = (vals) => (vals.length ? { start: vals[0], end: vals[vals.length - 1] } : null);
+const utcStamp = (iso) => (iso ? `${day(iso)} ${String(iso).slice(11, 16)} UTC` : '');
+
+function aiFacts() {
+  const P = periodInfo(Number($('#period').value));
+  /* ManageEngine is display only and feeds no AI, so the AI is given the
+     Patching light as NinjaOne alone sets it. */
+  const F = { ...facts(P), srv: null };
+  const pts = P.points;
+  const byType = {};
+  ['server', 'endpoint', 'other'].forEach((t) => { const e = ends(typeSeries(pts, t)); if (e) byType[t] = e; });
+  return {
+    period: { first: isoDay(P.first), last: isoDay(P.last), comparable_days: P.span, short_history: !!P.short, scope_change: isoDay(P.cut) },
+    ratings: ratings(F).map((r) => ({ area: r.area, rating: r.rag })),
+    assets: ends(series(pts, 'rapid7', 'assets')),
+    exposure: { now: F.expl, trend: ends(F.explSeries), by_type: byType },
+    patching: { outstanding: F.out.length, past_cycle: ends(series(pts, 'ninja', 'to_raise')),
+      failed: ends(series(pts, 'ninja', 'failed')), failed_now: F.failed },
+    coverage: { now_pct: assets.length ? pct1(F.agent, assets.length) : null, trend_pct: ends(coverageSeries(pts)),
+      without_agent: assets.length - F.agent },
+  };
+}
+
+/* Escape first, then mark the numbers and CVEs the facts did not hold, as
+   whole tokens only (brief.js does the same for the AI brief). */
+function aiMark(line) {
+  if (!line) return '';
+  let h = esc(line.text);
+  for (const u of line.unverified || []) {
+    const re = /^CVE-/i.test(u) ? new RegExp(`(^|[^\\w-])(${u})(?![\\w-])`, 'gi')
+      : /^\d[\d.]*$/.test(u) ? new RegExp(`(^|[^\\w.>-])(${u.replace('.', '\\.')})(?![\\w.])`, 'g') : null;
+    if (re) h = h.replace(re, '$1<span class="ai-unver" title="Not in the figures the AI was given: check it">$2</span>');
+  }
+  return h;
+}
+
+function aiPlain(s, label) {
+  const list = (h, items) => (items && items.length ? `\n\n${h}\n${items.map((i) => `- ${i.text}`).join('\n')}` : '');
+  return `AI summary: ${label}\n\n${s.overall.text}${list('Improved', s.improved)}${list('Needs attention', s.attention)}`
+    + `${list('For decision', s.decisions)}${s.trust ? `\n\nData trust: ${s.trust.text}` : ''}`
+    + `\n\nWritten by AI (${s.model || 'OpenAI'}) from the security dashboard's figures, ${utcStamp(s.generated_at)}. Check before circulating.`;
+}
+
+function renderAI() {
+  const days = Number($('#period').value);
+  const s = ai.byDays[days];
+  const panel = $('#ai-panel');
+  const btn = $('#ai-btn');
+  btn.disabled = ai.busy || !ai.configured;
+  btn.title = ai.configured ? 'A short written summary of this period for the board, from this page’s figures'
+    : 'No OpenAI key is stored on this server, so the AI cannot be asked.';
+  $('#ai-regen').disabled = ai.busy;
+  $('#ai-copy').disabled = ai.busy || !s;
+  const P = periodInfo(days);
+  if (ai.busy) {
+    panel.hidden = false;
+    $('#ai-note').textContent = P.label;
+    $('#ai-body').innerHTML = `<div class="ai-wait">Writing a summary of the ${esc(P.label)}. This usually takes 20 to 60 seconds.</div>`;
+    $('#ai-foot').textContent = 'Only this page’s aggregate figures are sent: no hostnames, IP addresses or client data.';
+    return;
+  }
+  panel.hidden = !s;
+  if (!s) return;
+  const col = (h, items, cls) => (items && items.length ? `<div class="ai-col"><h3${cls ? ` class="${cls}"` : ''}>${h}</h3>
+    <ul>${items.map((i) => `<li>${aiMark(i)}</li>`).join('')}</ul></div>` : '');
+  $('#ai-body').innerHTML = `<p class="ai-overall">${aiMark(s.overall)}</p>
+    <div class="ai-cols">${col('Improved', s.improved, 'better')}${col('Needs attention', s.attention, 'worse')}${col('For decision', s.decisions, '')}</div>
+    ${s.trust ? `<p class="ai-trust"><b>Data trust.</b> ${aiMark(s.trust)}</p>` : ''}`;
+  $('#ai-note').textContent = `${P.label} · written ${utcStamp(s.generated_at)}`;
+  const n = s.unverified_count || 0;
+  $('#ai-foot').textContent = `Written by AI (${s.model || 'OpenAI'}) from this page’s aggregate figures only: no hostnames, IP addresses or client data are sent. `
+    + (n ? `${plural(n, 'figure')} not found in those figures ${n === 1 ? 'is' : 'are'} underlined. ` : '')
+    + 'Check it before circulating.';
+}
+
+async function aiLoad() {
+  const days = Number($('#period').value);
+  try {
+    const r = await api(`/api/report/summary?days=${encodeURIComponent(days)}`);
+    ai.configured = !!r.configured;
+    if (r.summary && r.summary.ok) ai.byDays[days] = r.summary;
+  } catch (e) { console.error(e); }
+  renderAI();
+}
+
+async function runAI(force) {
+  const days = Number($('#period').value);
+  if (ai.busy) return null;
+  if (!assets.length) { toast('Still loading', 'The page’s figures have not arrived yet.', 'err'); return null; }
+  ai.busy = true;
+  renderAI();
+  try {
+    const s = await api(`/api/report/summary?days=${encodeURIComponent(days)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ facts: aiFacts(), force: !!force }),
+    });
+    if (!s.ok) { toast('AI summary failed', s.error || 'No reply.', 'err'); return null; }
+    ai.byDays[days] = s;
+    return s;
+  } catch (e) {
+    toast('AI summary failed', e.message, 'err');
+    return null;
+  } finally {
+    ai.busy = false;
+    renderAI();
+  }
+}
+
+async function copyAI() {
+  const days = Number($('#period').value);
+  const s = ai.byDays[days];
+  if (!s) return;
+  try {
+    await navigator.clipboard.writeText(aiPlain(s, periodInfo(days).label));
+    toast('Copied', 'The AI summary is on the clipboard.', 'ok');
+  } catch (e) { toast('Could not copy', e.message, 'err'); }
+}
+
+/* ------------------------------------------------------------------ PDF */
+
+const SECTIONS = [
+  ['ai', 'AI summary (written now if this period has none yet)'],
+  ['rag', 'Where we stand (ratings)'],
+  ['summary', 'Executive summary'],
+  ['trends', 'Trends (charts)'],
+  ['kev', 'Known-exploited vulnerabilities'],
+  ['gov', 'Risk and governance'],
+  ['risk', 'Risk-score distribution'],
+  ['sla', 'Patch backlog by age and department'],
+  ['top', 'Top 15 riskiest assets'],
+];
+/* Which sections went in last time is remembered: the same person exports the
+   same report every month. A new key (v2): the old key's saved
+   choice predates the new sections and would leave them all unticked. */
+const SECTIONS_KEY = 'vm-report-sections-v2';
+
+function askSections() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(SECTIONS_KEY)); } catch { /* fresh */ }
+  const pre = new Set(Array.isArray(saved) && saved.length ? saved : SECTIONS.map((s) => s[0]));
+  const days = Number($('#period').value);
+  const aiOff = !ai.configured && !ai.byDays[days];
+  return new Promise((resolve) => {
+    openDrawer(`
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+        <span class="tile-note">Export report</span>
+        <button class="dclose" id="dclose">Close</button>
+      </div>
+      <h3>What goes in the PDF</h3>
+      <div class="dsec" style="border-top:0;padding-top:6px">
+        <div class="seclist">${SECTIONS.map(([id, label]) => {
+      const off = id === 'ai' && aiOff;
+      return `<label${off ? ' title="No OpenAI key is stored on this server"' : ''}><input type="checkbox" value="${id}"${pre.has(id) && !off ? ' checked' : ''}${off ? ' disabled' : ''}> ${esc(label)}</label>`;
+    }).join('')}</div>
+        <div style="display:flex;gap:8px;margin-top:16px">
+          <button class="btn btn-primary" id="go">Export</button>
+          <button class="btn" id="cancel">Cancel</button>
+        </div>
+      </div>`);
+    $('#go').addEventListener('click', () => {
+      const chosen = $$('.seclist input:checked').map((i) => i.value);
+      try { localStorage.setItem(SECTIONS_KEY, JSON.stringify(chosen)); } catch { /* private mode */ }
+      closeDrawer();
+      resolve(new Set(chosen));
+    });
+    $('#cancel').addEventListener('click', () => { closeDrawer(); resolve(null); });
+  });
+}
+
+/* Print palette. One header colour for every table (they were purple, orange,
+   teal and dark red), the ratings' colours only where a rating is, and the
+   word printed beside every colour: a photocopier must not be the only thing
+   telling red from amber. */
+const PDF = {
+  ink: [33, 37, 41], muted: [108, 117, 125], rule: [222, 226, 230], band: [31, 41, 51],
+  accent: [18, 112, 120], zebra: [246, 248, 249], better: [46, 125, 50], worse: [198, 40, 40],
+};
+const RAG_PRINT = { g: [46, 125, 50], a: [214, 130, 0], r: [198, 40, 40], n: [140, 140, 140] };
+const PAGE = { w: 210, h: 297, x: 14, right: 196, top: 18, bottom: 280 };
+
+/* The comparison's real dates, printed: "Last 30 days (10 Oct - 9 Nov 2026)". */
+function periodText(P, days) {
+  const span = P.first && P.last ? ` (${day(P.first)} - ${day(P.last)})` : '';
+  return plain(`${days >= 99999 ? 'All time' : `Last ${days} days`}${span}`);
+}
+
+/* A small trend chart drawn by jsPDF itself, from the series. The old export
+   rasterised the page's SVG, whose colours are CSS variables a detached image
+   cannot read: the charts printed grey with a black blob for the end dot. */
+function pdfTrend(doc, t, x, y, w, h, dates) {
+  const tint = (c) => c.map((v) => Math.round(v + (255 - v) * 0.82));
+  const vals = t.vals;
+  const d = delta(vals);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...PDF.ink);
+  doc.text(plain(t.title), x, y);
+  const cur = t.current != null ? t.current : vals[vals.length - 1];
+  doc.setFontSize(15);
+  const fig = cur == null ? '-' : (t.unit === '%' ? `${cur}%` : num(cur));
+  doc.text(fig, x, y + 7);
+  const fw = doc.getTextWidth(fig);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+  const good = d != null && Math.abs(d) > 1e-9 && ((t.betterDown !== false) ? d < 0 : d > 0);
+  doc.setTextColor(...(d == null || Math.abs(d) < 1e-9 ? PDF.muted : good ? PDF.better : PDF.worse));
+  doc.text(plain(deltaText(d, t.betterDown !== false, t.unit || '')), x + fw + 3, y + 7);
+  const cy = y + 11, ch = h - 17;
+  doc.setDrawColor(...PDF.rule); doc.setLineWidth(0.2);
+  doc.line(x, cy + ch, x + w, cy + ch);
+  if (vals.length < 2) {
+    doc.setTextColor(...PDF.muted); doc.setFontSize(8);
+    doc.text(plain(t.empty || 'Not enough history yet: one point per refresh.'), x, cy + ch / 2);
+    return;
+  }
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi === lo) { hi += 1; lo = Math.max(0, lo - 1); }
+  const pad = (hi - lo) * 0.08;
+  lo -= pad; hi += pad;
+  const px = (i) => x + (i / (vals.length - 1)) * w;
+  const py = (v) => cy + ch - ((v - lo) / (hi - lo)) * ch;
+  const pts = vals.map((v, i) => [px(i), py(v)]);
+  const rel = (list) => list.slice(1).map((p, i) => [p[0] - list[i][0], p[1] - list[i][1]]);
+  const area = [[pts[0][0], cy + ch], ...pts, [pts[pts.length - 1][0], cy + ch]];
+  doc.setFillColor(...tint(t.print));
+  doc.lines(rel(area), area[0][0], area[0][1], [1, 1], 'F', true);
+  doc.setDrawColor(...t.print); doc.setLineWidth(0.5);
+  doc.lines(rel(pts), pts[0][0], pts[0][1], [1, 1], 'S', false);
+  const endP = pts[pts.length - 1];
+  doc.setFillColor(...t.print);
+  doc.circle(endP[0], endP[1], 0.9, 'F');
+  doc.setTextColor(...PDF.muted); doc.setFontSize(7);
+  const f = (v) => (t.unit === '%' ? `${Math.round(v * 10) / 10}%` : num(Math.round(v)));
+  doc.text(`high ${f(Math.max(...vals))} · low ${f(Math.min(...vals))}`, x + w / 2, cy + ch + 3.6, { align: 'center' });
+  if (dates && dates[0]) doc.text(plain(day(dates[0])), x, cy + ch + 3.6);
+  if (dates && dates[1]) doc.text(plain(day(dates[1])), x + w, cy + ch + 3.6, { align: 'right' });
+}
+
+async function exportPDF(btn) {
+  const chosen = await askSections();
+  if (!chosen || !chosen.size) return;
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Building…';
+  try {
+    const days = Number($('#period').value);
+    let summary = null;
+    if (chosen.has('ai')) {
+      summary = ai.byDays[days] || null;
+      if (!summary && ai.configured) { btn.textContent = 'Writing AI summary…'; summary = await runAI(false); btn.textContent = 'Building…'; }
+      if (!summary) toast('AI summary left out', 'It could not be written; the rest of the report is exported.', 'err');
+    }
+    const { jsPDF } = await loadPDF();
+    const P = periodInfo(days);
+    const F = facts(P);
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const when = utcStamp(new Date().toISOString());
+    const ptext = periodText(P, days);
+    let y = 0;
+
+    /* Title band, then the period and how the data was gathered. */
+    doc.setFillColor(...PDF.band); doc.rect(0, 0, PAGE.w, 24, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(255);
+    doc.text('Security posture report', PAGE.x, 15);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(205, 212, 218);
+    doc.text('Acme · UK & Ireland', PAGE.right, 15, { align: 'right' });
+    doc.setFontSize(9.5); doc.setTextColor(...PDF.ink);
+    doc.text(`${ptext}  ·  ${num(assets.length)} assets  ·  generated ${when}`, PAGE.x, 32);
+    y = 37;
+    if (P.note) {
+      doc.setFontSize(8.5); doc.setTextColor(...PDF.muted);
+      const t = doc.splitTextToSize(plain(P.note), PAGE.right - PAGE.x);
+      doc.text(t, PAGE.x, y); y += t.length * 3.8 + 1;
+    }
+
+    const need = (h) => { if (y + h > PAGE.bottom) { doc.addPage(); y = PAGE.top; } };
+    const heading = (text, est = 30) => {
+      need(12 + est);
+      y += 4;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); doc.setTextColor(...PDF.accent);
+      doc.text(plain(text), PAGE.x, y);
+      doc.setDrawColor(...PDF.rule); doc.setLineWidth(0.3);
+      doc.line(PAGE.x, y + 2, PAGE.right, y + 2);
+      y += 8;
+      doc.setFont('helvetica', 'normal');
+    };
+    const sub = (text) => {
+      need(14);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...PDF.ink);
+      doc.text(plain(text), PAGE.x, y); y += 5;
+      doc.setFont('helvetica', 'normal');
+    };
+    /* Bullets with a hanging indent: wrapped lines line up under the text. */
+    const bullets = (items, size = 10) => {
+      doc.setFontSize(size);
+      const lh = size * 0.5;
+      items.forEach((txt) => {
+        const lines = doc.splitTextToSize(plain(txt), PAGE.right - PAGE.x - 6);
+        need(lines.length * lh + 1.5);
+        doc.setFillColor(...PDF.accent); doc.circle(PAGE.x + 1.6, y - lh * 0.32, 0.65, 'F');
+        doc.setTextColor(...PDF.ink); doc.text(lines, PAGE.x + 6, y, { lineHeightFactor: 1.4 });
+        y += lines.length * lh + 1.8;
+      });
+      y += 1;
+    };
+    const para = (txt, size = 10, color = PDF.ink) => {
+      doc.setFontSize(size); doc.setTextColor(...color);
+      const lines = doc.splitTextToSize(plain(txt), PAGE.right - PAGE.x);
+      const lh = size * 0.5;
+      need(lines.length * lh);
+      doc.text(lines, PAGE.x, y, { lineHeightFactor: 1.4 });
+      y += lines.length * lh + 2;
+    };
+    const BASE = {
+      theme: 'grid', margin: { left: PAGE.x, right: PAGE.w - PAGE.right, top: PAGE.top, bottom: PAGE.h - PAGE.bottom },
+      styles: { fontSize: 8.5, cellPadding: 1.8, lineColor: PDF.rule, lineWidth: 0.15, textColor: PDF.ink, valign: 'middle' },
+      headStyles: { fillColor: PDF.band, textColor: 255, fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: PDF.zebra }, rowPageBreak: 'avoid', showHead: 'everyPage',
+    };
+    /* A table that fits on a page is never split: the heading and the table
+       move to the next page together. Rows are estimated at 7 mm. */
+    const table = (opts, title) => {
+      const est = ((opts.body || []).length + 1) * 7;
+      if (title) heading(title, Math.min(est, 120)); else need(Math.min(est, 120));
+      doc.autoTable({ ...BASE, ...opts, styles: { ...BASE.styles, ...(opts.styles || {}) }, startY: y });
+      y = doc.lastAutoTable.finalY + 6;
+    };
+    const unv = (line) => (line && line.unverified && line.unverified.length
+      ? ` [not in the figures: ${line.unverified.join(', ')}]` : '');
+
+    if (summary) {
+      heading('AI summary', 50);
+      para(`${summary.overall.text}${unv(summary.overall)}`, 10.5);
+      [['Improved', summary.improved], ['Needs attention', summary.attention], ['For decision', summary.decisions]]
+        .forEach(([h, items]) => { if (items && items.length) { sub(h); bullets(items.map((i) => `${i.text}${unv(i)}`), 9.5); } });
+      if (summary.trust) para(`Data trust: ${summary.trust.text}${unv(summary.trust)}`, 9.5);
+      para(`Written by AI (${summary.model || 'OpenAI'}) on ${utcStamp(summary.generated_at)} from this report's aggregate figures; no hostnames, IP addresses or client data were sent. Check before circulating.`, 8, PDF.muted);
+    }
+    if (chosen.has('rag')) {
+      const R = ratings(F);
+      table({
+        head: [['Area', 'Rating', 'Figure', 'Why']],
+        columnStyles: { 0: { cellWidth: 30, fontStyle: 'bold' }, 1: { cellWidth: 20, halign: 'center' }, 2: { cellWidth: 44 } },
+        body: R.map((r) => [r.area, RAG_WORD[r.rag], plain(`${r.fig} ${r.sub}`), plain(r.why)]),
+        didParseCell: (d) => {
+          if (d.section === 'body' && d.column.index === 1) {
+            d.cell.styles.fillColor = RAG_PRINT[R[d.row.index].rag];
+            d.cell.styles.textColor = 255; d.cell.styles.fontStyle = 'bold';
+          }
+        },
+      }, 'Where we stand');
+      para('Ratings use starting thresholds, not agreed targets; the rules are listed on the Posture page.', 7.5, PDF.muted);
+    }
+    if (chosen.has('summary')) {
+      heading('Executive summary', 40);
+      bullets($$('#summary li').map((li) => li.textContent.trim()));
+    }
+    if (chosen.has('trends')) {
+      const T = trendData(P, F, days);
+      heading(`Trends - ${P.since || P.label}`, 110);
+      const vmDates = [P.first, P.last];
+      pdfTrend(doc, T[0], PAGE.x, y, PAGE.right - PAGE.x, 46, vmDates);
+      y += 54;
+      const colW = (PAGE.right - PAGE.x - 10) / 2;
+      for (let i = 1; i < T.length; i += 2) {
+        need(42);
+        [T[i], T[i + 1]].forEach((t, j) => {
+          if (!t) return;
+          const dates = t.key === 'kevt' ? [t.dates[0], t.dates[t.dates.length - 1]] : vmDates;
+          pdfTrend(doc, t, PAGE.x + j * (colW + 10), y, colW, 36, dates);
+        });
+        y += 44;
+      }
+    }
+    if (chosen.has('kev') && F.k) {
+      const k = F.k;
+      table({
+        head: [['Measure', 'Count']], columnStyles: { 1: { cellWidth: 30, halign: 'right' } },
+        body: [['Open (judged vulnerable, no decision recorded)', num(k.cves)], ["Past CISA's remediation date", num(k.past_due)],
+          ['Linked to ransomware', num(k.ransomware)], ["On CISA's list / VulnCheck's only", `${num(k.cisa)} / ${num(k.vulncheck_only)}`],
+          ...(k.new_in_period != null ? [['First seen this period', num(k.new_in_period)]] : []),
+          ...(k.added_to_kev_in_period != null ? [['Added to a KEV list this period', num(k.added_to_kev_in_period)]] : [])],
+      }, 'Known-exploited vulnerabilities');
+      /* The ransomware column only when one of the ten has the flag: an
+         empty column reads as "not known" rather than "no". */
+      const rw = (k.top || []).some((r) => r.ransomware);
+      table({
+        head: [['CVE', 'Product', 'Hosts', 'List', 'CISA date', ...(rw ? ['Ransomware'] : [])]],
+        styles: { fontSize: 8 },
+        columnStyles: { 0: { cellWidth: 30 }, 2: { cellWidth: 16, halign: 'right' }, 3: { cellWidth: 20 }, 4: { cellWidth: 34 }, 5: { cellWidth: 22, halign: 'center' } },
+        body: (k.top || []).map((r) => [r.cve_id, plain(r.product || '-'), num(r.hosts), r.list === 'cisa' ? 'CISA' : 'VulnCheck',
+          r.due_date ? `${day(r.due_date)}${r.past_due ? ' (passed)' : ''}` : '-', ...(rw ? [r.ransomware ? 'Yes' : ''] : [])]),
+        didParseCell: (d) => {
+          if (d.section === 'body' && d.column.index === 4 && String(d.cell.raw).includes('passed')) d.cell.styles.textColor = PDF.worse;
+        },
+      });
+      para(`The ${num((k.top || []).length)} largest by hosts. Hosts are counted per CVE, never added across CVEs. CISA's date is the US federal remediation deadline, used as the public yardstick.`, 7.5, PDF.muted);
+    }
+    if (chosen.has('gov') && intel) {
+      const g = F.g, d = g.decisions || {}, a = g.accuracy || {};
+      table({
+        head: [['Measure', 'Value']], columnStyles: { 1: { cellWidth: 40, halign: 'right' } },
+        body: [
+          ['Hosts on an end-of-life release', num(F.eolHosts)],
+          ...(F.eol.releases || []).map((r) => [`      ${relName(r)} (support ended ${day(r.eol)})`, num(r.hosts)]),
+          [`Hosts with no agent and no credentialed scan${blindWhere(g)}`, num(g.blind_hosts || 0)],
+          ...(g.planes || []).map((p) => [`Share of tracked CVEs the board can answer: ${p.label}`, `${p.answerable_pct}%`]),
+          ['Risks accepted / overdue for review', `${num(d.accepted || 0)} / ${num(d.overdue_reviews || 0)}`],
+          ['Agreement with Rapid7 on known-exploited CVEs', a.kev_agreement_pct != null ? `${a.kev_agreement_pct}% of ${num(a.kev_compared)}` : '-'],
+          ['Agreement with Rapid7 on other CVEs', a.beyond_agreement_pct != null ? `${a.beyond_agreement_pct}% of ${num(a.beyond_compared)}` : '-'],
+        ],
+      }, 'Risk and governance');
+    }
+    if (chosen.has('risk') || chosen.has('sla')) {
+      heading('Detail', 60);
+      /* The two short tables side by side, so neither is a strip on its own. */
+      const half = (PAGE.right - PAGE.x - 8) / 2;
+      const top0 = y;
+      let bottom = y;
+      const side = (opts, left) => {
+        doc.autoTable({ ...BASE, ...opts, startY: top0, tableWidth: half, margin: { ...BASE.margin, left } });
+        bottom = Math.max(bottom, doc.lastAutoTable.finalY);
+      };
+      if (chosen.has('risk')) {
+        side({ head: [['Rapid7 risk score', 'Assets']], columnStyles: { 1: { halign: 'right', cellWidth: 22 } },
+          body: RISK_BANDS.map(([lo, hi]) => [plain(bandLabel(lo, hi)),
+            num(assets.filter((a) => (a.risk_score || 0) >= lo && (a.risk_score || 0) < hi).length)]) }, PAGE.x);
+      }
+      if (chosen.has('sla')) {
+        const buckets = [[0, 7], [7, 14], [14, 30], [30, Infinity]];
+        side({ head: [['Workplace IT backlog age', 'Items']], columnStyles: { 1: { halign: 'right', cellWidth: 22 } },
+          body: buckets.map(([lo, hi]) => [hi === Infinity ? `${lo} days and older` : `${lo}-${hi} days`,
+            num(F.out.filter((p) => outDays(p) >= lo && outDays(p) < hi).length)]) },
+        chosen.has('risk') ? PAGE.x + half + 8 : PAGE.x);
+      }
+      y = bottom + 6;
+      if (chosen.has('sla')) {
+        const byDept = {};
+        F.out.forEach((p) => { const key = p.dept || '(none)'; byDept[key] = (byDept[key] || 0) + 1; });
+        table({ head: [['Department (NinjaOne organisation)', 'Outstanding items']], columnStyles: { 1: { halign: 'right', cellWidth: 36 } },
+          body: Object.entries(byDept).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([key, v]) => [plain(key), num(v)]) });
+      }
+    }
+    if (chosen.has('top')) {
+      table({
+        head: [['#', 'Host', 'Owner', 'Risk score', 'Critical', 'Exploit']],
+        styles: { fontSize: 8 },
+        columnStyles: { 0: { cellWidth: 8, halign: 'right' }, 2: { cellWidth: 30 }, 3: { cellWidth: 24, halign: 'right' },
+          4: { cellWidth: 18, halign: 'right' }, 5: { cellWidth: 16, halign: 'center' } },
+        body: assets.slice().sort((a, b) => (b.risk_score || 0) - (a.risk_score || 0)).slice(0, 15)
+          .map((a, i) => [i + 1, a.host_name || '-', a.owner || '-', num(a.risk_score || 0),
+            num(a.critical_vulns || 0), (a.exploits || 0) > 0 ? 'Yes' : '']),
+      }, 'Top 15 riskiest assets');
+    }
+
+    /* Footer on every page, with the period, so a loose page still says what it is. */
+    const pages = doc.internal.getNumberOfPages();
+    for (let i = 1; i <= pages; i += 1) {
+      doc.setPage(i);
+      doc.setDrawColor(...PDF.rule); doc.setLineWidth(0.2);
+      doc.line(PAGE.x, 287, PAGE.right, 287);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...PDF.muted);
+      doc.text(`Security posture report  ·  ${ptext}  ·  Internal`, PAGE.x, 291);
+      doc.text(`Page ${i} of ${pages}`, PAGE.right, 291, { align: 'right' });
+    }
+    doc.save(`security-report-${new Date().toISOString().slice(0, 10)}.pdf`);
+    toast('Exported', `${pages} page${pages > 1 ? 's' : ''}`, 'ok');
+  } catch (e) {
+    toast('Export failed', e.message, 'err');
+  } finally {
+    btn.disabled = false; btn.textContent = label;
+  }
+}
+
+/* ----------------------------------------------------------------- load */
+
+/* The threat-intel half (app/routes/report.py). Its failure is a gap the
+   tiles say out loud, never a blank page: the VM half still renders. */
+async function loadIntel(days) {
+  try {
+    intel = await api(`/api/report?days=${encodeURIComponent(days)}`);
+  } catch (e) {
+    intel = null;
+    console.error(e);
+  }
+}
+
+/* The top of the action queue, with the team each goes to. */
+async function loadQueue() {
+  try {
+    const r = await api('/api/queue?limit=5');
+    $('#act').innerHTML = nxQueueRows(r.queue || []);
+    $('#act-note').textContent = r.total
+      ? `${num(Math.min(5, r.total))} of ${num(r.total)} open · ${num(r.p1)} P1 · ranked by the board` : 'ranked by the board';
+  } catch (e) {
+    $('#act').innerHTML = `<div class="emptystate panel"><b>The action queue could not be read.</b> ${esc(e.message)}</div>`;
+    $('#act-note').textContent = '';
+  }
+}
+
+async function load() {
+  const days = Number($('#period').value);
+  const [r7, pt, hist, srv] = await Promise.all([
+    vmGet('/api/rapid7-assets'), vmGet('/api/patches'), vmGet('/api/history'),
+    vmGet('/api/server-patches/summary').catch(() => null), loadIntel(days),
+  ]);
+  servers = srv;
+  assets = r7.assets || [];
+  const demoFindings = assets.some((a) => a.synthetic && a.demo_status);
+  if (demoFindings && !$('#demo-incident')) {
+    $('.rep-rag').before($('#demo-incident-template').content.cloneNode(true));
+  }
+  const demoIncident = $('#demo-incident');
+  if (demoIncident) demoIncident.hidden = !demoFindings;
+  patches = (pt.patches || []).filter((p) => p.source === 'ninjaone');
+  snapshots = hist.history || [];
+  fetchedAt = r7.fetched_at;
+  const ageH = fetchedAt ? (Date.now() - Date.parse(fetchedAt)) / 3600000 : Infinity;
+  const seededInventory = assets.some((a) => a.synthetic);
+  $('#freshness').textContent =
+    `${num(assets.length)} assets · ${num(snapshots.length)} snapshots of history · `
+    + (seededInventory ? `Seeded demo inventory · ${demoFindings ? 'simulated scanner findings' : 'no scanner findings loaded'}` : `Rapid7 ${freshLabel(fetchedAt)}`)
+    + (!seededInventory && ageH > VM_STALE_HOURS ? ` · older than ${VM_STALE_HOURS}h, refresh before relying on it` : '');
+  /* The other VM pages warn in red when their data is over a day old; the
+     landing page said nothing. */
+  $('#freshness').classList.toggle('stale', !seededInventory && ageH > VM_STALE_HOURS);
+  render();
+  loadEstate(days);
+  loadKevRich();
+}
+
+/* ------------------------------------------------------------ drill-downs */
+
+/* Each trend tile opens the rows its line counts, from
+   the same rule the daily figure uses, with a button on to the page that
+   owns them. Rows load when asked for, not with the page. */
+const kindOf = (a) => (isServer(a) ? 'Server' : isEndpoint(a) ? 'Endpoint' : 'Other');
+const cut = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+const ago = (iso) => (iso ? freshLabel(iso) : '—');
+const HOST_COLS = [
+  { key: 'host_name', label: 'Host', dir: 'asc', cell: (a) => `<b>${esc(a.host_name || a.ip || '—')}</b>` },
+  { key: 'kind', label: 'Type', dir: 'asc', sort: kindOf, cell: (a) => esc(kindOf(a)) },
+  { key: 'os', label: 'OS', dir: 'asc', cell: (a) => `<span class="dim">${esc(cut(a.os || '—', 46))}</span>` },
+];
+const PATCH_COLS = [
+  { key: 'asset', label: 'Device', dir: 'asc', cell: (p) => `<b>${esc(p.asset || '—')}</b>` },
+  { key: 'patch', label: 'Patch', dir: 'asc', cell: (p) => `<span title="${esc(p.patch || '')}">${esc(cut(p.patch || '—', 64))}</span>${p.kb ? ` <span class="dim">${esc(p.kb)}</span>` : ''}` },
+  { key: 'status', label: 'Status', dir: 'asc', cell: (p) => `<span class="nx-flag${p.status === 'failed' ? '' : ' soft'}">${esc(p.status || '—')}</span>` },
+  { key: 'days_outstanding', label: 'Days out', num: true, sort: (p) => p.days_outstanding ?? p.age ?? null, cell: (p) => num(p.days_outstanding ?? p.age ?? 0) },
+  { key: 'dept', label: 'Department', dir: 'asc', cell: (p) => `<span class="dim">${esc(p.dept || '—')}</span>` },
+];
+const findHost = (a) => `${a.host_name} ${a.ip} ${a.os} ${a.site} ${a.owner}`;
+const findPatch = (p) => `${p.asset} ${p.patch} ${p.kb} ${p.dept} ${p.status} ${p.os}`;
+
+const DRILL = {
+  hero: () => ({
+    note: `Rapid7, ${ago(fetchedAt)}: hosts where Rapid7 knows of working exploit code for at least one finding.`,
+    groups: [{ name: 'Hosts', load: () => assets.filter((a) => (a.exploits || 0) > 0), find: findHost, sort: { key: 'exploits', dir: 'desc' },
+      cols: [...HOST_COLS,
+        { key: 'exploits', label: 'Exploits', num: true, cell: (a) => num(a.exploits || 0) },
+        { key: 'critical_vulns', label: 'Critical', num: true, cell: (a) => num(a.critical_vulns || 0) },
+        { key: 'risk_score', label: 'Risk', num: true, cell: (a) => num(Math.round(a.risk_score || 0)) }] }],
+    go: { href: '/vm/exposure?lens=exploit', label: 'Open Exposure' },
+  }),
+  raise: () => ({
+    note: 'Endpoints: NinjaOne items past the Workplace IT patch cycle (the same rule as the daily count). Servers: ManageEngine patches released 30 days ago or more and still missing.',
+    groups: [
+      { name: 'Endpoints', load: () => vmGet('/api/patches/past-cycle').then((r) => r.patches || []), find: findPatch,
+        sort: { key: 'days_outstanding', dir: 'desc' }, cols: PATCH_COLS,
+        go: { href: '/vm/patching?scope=endpoints&st=out', label: 'Open endpoint patching' } },
+      { name: 'Servers out 30+ days', load: () => vmGet('/api/server-patches?min_days=30').then((r) => r.patches || []), find: findPatch,
+        sort: { key: 'days_outstanding', dir: 'desc' }, cols: PATCH_COLS,
+        go: { href: '/vm/patching?scope=servers&st=out', label: 'Open server patching' } },
+    ],
+  }),
+  failed: () => ({
+    note: 'Patch installs that failed: NinjaOne for endpoints, ManageEngine for servers.',
+    groups: [
+      { name: 'Endpoints', load: () => patches.filter((p) => p.status === 'failed'), find: findPatch,
+        sort: { key: 'days_outstanding', dir: 'desc' }, cols: PATCH_COLS,
+        go: { href: '/vm/patching?scope=endpoints&st=failed', label: 'Open endpoint patching' } },
+      { name: 'Servers', load: () => vmGet('/api/server-patches?status=failed').then((r) => r.patches || []), find: findPatch,
+        sort: { key: 'days_outstanding', dir: 'desc' }, cols: PATCH_COLS,
+        go: { href: '/vm/patching?scope=servers&st=failed', label: 'Open server patching' } },
+    ],
+  }),
+  cov: () => ({
+    note: `Rapid7, ${ago(fetchedAt)}: assets with no Insight agent. They are seen only when a scan reaches them.`,
+    groups: [{ name: 'Hosts', load: () => assets.filter((a) => !a.has_agent), find: findHost, sort: { key: 'last_assessed', dir: 'asc' },
+      cols: [...HOST_COLS,
+        { key: 'site', label: 'Site', dir: 'asc', cell: (a) => `<span class="dim">${esc(a.site || '—')}</span>` },
+        { key: 'last_assessed', label: 'Last scanned', dir: 'asc', cell: (a) => esc(ago(a.last_assessed)) }] }],
+    go: { href: '/vm/coverage?lens=agentless', label: 'Open Coverage' },
+  }),
+  kevt: () => ({
+    note: 'Open known-exploited CVEs (CISA or VulnCheck KEV) the board judges our hosts vulnerable to. A row opens it in the Queue.',
+    groups: [{ name: 'CVEs', load: loadKevRows, find: (r) => `${r.cve_id} ${r.product} ${r.plane}`, sort: { key: 'hosts', dir: 'desc' },
+      cols: [
+        { key: 'cve_id', label: 'CVE', dir: 'asc', cell: (r) => `<a href="/queue#q=${encodeURIComponent(r.cve_id)}&since=all&view=flat"><b>${esc(r.cve_id)}</b></a>` },
+        { key: 'product', label: 'Product', dir: 'asc', cell: (r) => esc(cut(r.product || '—', 48)) },
+        { key: 'plane', label: 'Estate', dir: 'asc', cell: (r) => `<span class="dim">${esc(r.plane)}</span>` },
+        { key: 'hosts', label: 'Hosts', num: true, cell: (r) => num(r.hosts) }] }],
+    go: { href: '/queue', label: 'Open the Queue' },
+  }),
+};
+
+/* The board's open, judged-vulnerable KEV finding rows: one fetch, for the
+   known-exploited tile's Evidence and EPSS and the trend tile's list. */
+let kevRowsP = null, kevRich = null, lastKevF = null;
+function kevThreats() {
+  if (!kevRowsP) {
+    kevRowsP = api('/api/threats?since=all&state=open&confidence=vulnerable&kev=true&limit=5000')
+      .then((r) => r.rows || [], (e) => { kevRowsP = null; throw e; });
+  }
+  return kevRowsP;
+}
+/* Evidence needs each finding's detail, as the banner did: fetched for the
+   tile's CVEs only (about ten), and kept, so a new period costs nothing. */
+const kevDetail = new Map();
+async function loadKevRich() {
+  const want = new Set(((intel && intel.kev) || {}).top?.map((r) => r.cve_id) || []);
+  try {
+    const rows = (await kevThreats()).filter((r) => want.has(r.cve_id)).map((r) => ({ ...r }));
+    await Promise.all(rows.filter((r) => !kevDetail.has(r.id)).map((r) =>
+      api(`/api/threats/${r.id}`).then((d) => kevDetail.set(r.id, d), () => kevDetail.set(r.id, null))));
+    rows.forEach((r) => { const d = kevDetail.get(r.id); r.decided = nxDecided(d); r.src = nxSources(d); });
+    kevRich = new Map(nxOneRowPerCve(rows).map((r) => [r.cve_id, r]));
+  } catch (e) {
+    kevRich = new Map();
+    console.error(e);
+  }
+  if (lastKevF) renderKev(lastKevF);
+}
+
+async function loadKevRows() {
+  const by = new Map();
+  for (const t of await kevThreats()) {
+    const row = by.get(t.cve_id) || { cve_id: t.cve_id, product: t.product, planes: new Set(), hosts: 0 };
+    row.hosts += t.asset_count || 0;
+    if (t.plane) row.planes.add(t.plane);
+    by.set(t.cve_id, row);
+  }
+  return [...by.values()].map((x) => ({ ...x, plane: [...x.planes].join(' + ') || '—' }));
+}
+
+/* ---------------------------------------------------- estate and findings */
+
+let estate = null, estateMetric = 'critical';
+const METRIC_WORD = { critical: 'critical', severe: 'severe', all: '' };
+const KIND = { server: 'Server', endpoint: 'Endpoint', other: 'Other' };
+
+async function loadEstate(days) {
+  try {
+    estate = await vmGet(`/api/estate-change?days=${encodeURIComponent(days)}`);
+  } catch (e) {
+    estate = { error: e.message };
+  }
+  renderEstate();
+}
+
+/* The asset count itself: Rapid7's assets per daily snapshot, like for like. */
+function renderEstateCount(P) {
+  const vals = P.points.map((h) => (h.rapid7 ? h.rapid7.assets : null));
+  const known = vals.filter((v) => v != null);
+  const cur = assets.length || known[known.length - 1];
+  $('#estate-fig').textContent = cur ? `${num(cur)} assets` : '—';
+  const d = known.length >= 2 ? known[known.length - 1] - known[0] : null;
+  $('#estate-delta').textContent = d == null ? 'no change measurable yet'
+    : d === 0 ? 'unchanged over the period' : `${d > 0 ? 'up' : 'down'} ${num(Math.abs(d))} over the period`;
+  $('#estate-delta').className = 'trend-delta';
+  const byType = (t) => P.points.map((h) => { const v = (((h.rapid7 || {}).by_type || {})[t] || {}).assets; return v == null ? null : v; });
+  nxTrendChart($('#estate-chart'), {
+    h: 210, betterDown: false, label: 'Rapid7 assets over the period', dates: P.points.map((h) => h.date),
+    series: [
+      { name: 'All assets', vals, color: 'var(--accent)' },
+      { name: 'Servers', vals: byType('server'), color: 'var(--viz-2, #9AA7F0)' },
+      { name: 'Endpoints', vals: byType('endpoint'), color: 'var(--good)' },
+    ].filter((s, i) => i === 0 || s.vals.some((v) => v != null)),
+  });
+}
+
+/* Why findings moved: start, what went with assets that left, what came with
+   new ones, what was fixed and what appeared on the assets still here, end. */
+function renderEstate() {
+  const fall = $('#estate-fall'), verdict = $('#estate-verdict'), note = $('#estate-note');
+  if (!estate) return;
+  if (estate.error) {
+    fall.innerHTML = `<div class="emptystate panel"><b>The per-asset history could not be read.</b> ${esc(estate.error)}</div>`;
+    verdict.textContent = ''; note.textContent = '';
+    return;
+  }
+  if (!estate.ready) {
+    note.textContent = estate.first ? `per-asset snapshots since ${day(estate.first)}` : 'per-asset snapshots start with the next refresh';
+    verdict.textContent = 'This compares every asset between two days, so it can tell findings fixed on hosts still here from findings that left with hosts that went.';
+    fall.innerHTML = `<div class="emptystate panel"><b>Needs a second day.</b> The first per-asset snapshot is ${
+      estate.first ? `from ${esc(day(estate.first))}` : 'taken on the next refresh'}; the breakdown appears after the next refresh.</div>`;
+    return;
+  }
+  const m = estate.metrics[estateMetric];
+  const A = estate.assets;
+  const word = METRIC_WORD[estateMetric];
+  const label = `${word ? `${word} ` : ''}findings`;
+  const days = Number($('#period').value);
+  const wanted = days < 99999 ? new Date(Date.now() - days * 86400000).toISOString().slice(0, 10) : null;
+  note.textContent = `${day(estate.start)} to ${day(estate.end)}${wanted && estate.start > wanted ? ' · the first per-asset snapshot' : ''} · Rapid7, host by host`;
+  const rows = [
+    [`On ${day(estate.start)}`, m.start, 'base', `${num(A.start)} assets`],
+    ['Went with assets Freshservice marks retired', -m.gone_retired, 'gone', `${num(A.retired)} ${A.retired === 1 ? 'asset' : 'assets'}`],
+    ['Went with assets no longer seen', -m.gone_unseen, 'gone', `${num(A.gone - A.retired)} ${A.gone - A.retired === 1 ? 'asset' : 'assets'}`],
+    ['Came with new assets', m.new_assets, 'new', `${num(A.new)} ${A.new === 1 ? 'asset' : 'assets'}`],
+    /* Re-registered hosts (a new Rapid7 record for the same name): their own
+       row, net, never "fixed", as a new record may not be fully scanned yet. */
+    ...(A.moved ? [['Moved to a new Rapid7 record', m.moved_after - m.moved_before, 'moved',
+      `${num(A.moved)} ${A.moved === 1 ? 'asset' : 'assets'} · ${num(m.moved_before)} before, ${num(m.moved_after)} on the new record`]] : []),
+    ['Fixed on assets still here', -m.fixed, 'fixed', `${num(m.hosts_fixed)} ${m.hosts_fixed === 1 ? 'asset' : 'assets'}`],
+    ['New on assets still here', m.added, 'added', `${num(m.hosts_added)} ${m.hosts_added === 1 ? 'asset' : 'assets'}`],
+    [`On ${day(estate.end)}`, m.end, 'base', `${num(A.end)} assets`],
+  ];
+  /* Totals against each other; the changes against the largest change, so a
+     few hundred moved out of 230,000 still shows. */
+  const top = Math.max(m.start, m.end, 1);
+  const topChange = Math.max(1, ...rows.filter((r) => r[2] !== 'base').map((r) => Math.abs(r[1])));
+  fall.innerHTML = `<table class="estate-tbl" aria-label="How the ${esc(label)} moved between ${esc(day(estate.start))} and ${esc(day(estate.end))}"><tbody>${rows.map(([t, v, k, n]) => {
+    const w = v ? Math.max(1.5, (Math.abs(v) / (k === 'base' ? top : topChange)) * 100) : 0;
+    const sign = k === 'base' ? '' : v > 0 ? '+' : v < 0 ? '−' : '';
+    return `${k === 'gone' && t.includes('retired') ? '<tr class="ef-gap" aria-hidden="true"><td colspan="3">Changes, to scale with each other</td></tr>' : ''}<tr class="ef-${k}"><th scope="row">${esc(t)}<span class="ef-n">${esc(n)}</span></th>
+      <td class="ef-bar"><span style="width:${w.toFixed(1)}%"></span></td><td class="num">${sign}${num(Math.abs(v))}</td></tr>`;
+  }).join('')}</tbody></table>`;
+  const net = m.end - m.start;
+  const left = m.gone_retired + m.gone_unseen;
+  const cuts = left + m.fixed;
+  const share = cuts ? Math.round((left / cuts) * 100) : 0;
+  verdict.innerHTML = !net && !cuts ? `No change in ${esc(label)} between these two days.`
+    : `<b>${num(Math.abs(net))} ${net <= 0 ? 'fewer' : 'more'} ${esc(label)}</b> than on ${esc(day(estate.start))}. `
+      + (cuts ? `Of the ${num(cuts)} that went, <b>${share}% left with assets</b> that are gone (${num(m.gone_retired)} on ones Freshservice marks retired) and <b>${100 - share}% were fixed</b> on assets still here. ` : '')
+      + (m.added || m.new_assets ? `${num(m.added)} appeared on assets still here and ${num(m.new_assets)} came with new assets. ` : '')
+      + (A.moved ? `${num(A.moved)} ${A.moved === 1 ? 'asset moved' : 'assets moved'} to a new Rapid7 record (${num(m.moved_before)} before, ${num(m.moved_after)} now), counted apart: not as fixed, since a new record may not be fully scanned yet.` : '');
+}
+
+function estateDrill() {
+  const k = estateMetric;
+  const word = METRIC_WORD[k] || 'all';
+  const ready = estate && estate.ready;
+  const hostCol = { key: 'name', label: 'Asset', dir: 'asc', cell: (r) => `<b>${esc(r.name || '—')}</b>` };
+  const typeCol = { key: 'type', label: 'Type', dir: 'asc', cell: (r) => esc(KIND[r.type] || r.type || '—') };
+  const counts = ['critical', 'severe', 'all'].map((m) => ({ key: m, label: m === 'all' ? 'All findings' : m[0].toUpperCase() + m.slice(1), num: true, cell: (r) => num(r[m]) }));
+  const change = [
+    { key: 'before', label: 'Before', num: true, sort: (r) => r.before[k], cell: (r) => num(r.before[k]) },
+    { key: 'now', label: 'Now', num: true, sort: (r) => r[k], cell: (r) => num(r[k]) },
+    { key: 'delta', label: 'Change', num: true, sort: (r) => r[k] - r.before[k], cell: (r) => { const d = r[k] - r.before[k]; return `${d > 0 ? '+' : d < 0 ? '−' : ''}${num(Math.abs(d))}`; } },
+  ];
+  const find = (r) => `${r.name} ${KIND[r.type] || ''}`;
+  const changed = ready ? estate.changed : [];
+  return {
+    note: ready
+      ? `Rapid7, asset by asset, ${day(estate.start)} to ${day(estate.end)}. "Fixed" and "worse" count ${word === 'all' ? 'all' : word} findings, net per asset: Rapid7 gives counts, not which findings.`
+      : 'The per-asset breakdown needs two days of snapshots; it appears after the next refresh.',
+    groups: [
+      { name: 'Assets that left', load: () => (ready ? estate.gone : []), find, sort: { key: k, dir: 'desc' },
+        cols: [hostCol, typeCol, { key: 'retired', label: 'Freshservice', dir: 'desc', sort: (r) => (r.retired ? 1 : 0),
+          cell: (r) => (r.retired ? '<span class="nx-flag soft">Retired</span>' : '<span class="dim">not marked retired</span>') }, ...counts],
+        go: { href: '/vm/coverage?lens=retired', label: 'Open Coverage' } },
+      { name: 'New assets', load: () => (ready ? estate.new : []), find, sort: { key: k, dir: 'desc' }, cols: [hostCol, typeCol, ...counts],
+        go: { href: '/vm/coverage', label: 'Open Coverage' } },
+      { name: 'Moved to a new record', load: () => (ready ? estate.moved || [] : []), find, sort: { key: 'delta', dir: 'asc' }, cols: [hostCol, typeCol, ...change],
+        go: { href: '/vm/coverage', label: 'Open Coverage' } },
+      { name: 'Fixed on', load: () => changed.filter((r) => r[k] < r.before[k]), find, sort: { key: 'delta', dir: 'asc' }, cols: [hostCol, typeCol, ...change],
+        go: { href: '/vm/exposure', label: 'Open Exposure' } },
+      { name: 'Worse on', load: () => changed.filter((r) => r[k] > r.before[k]), find, sort: { key: 'delta', dir: 'desc' }, cols: [hostCol, typeCol, ...change],
+        go: { href: '/vm/exposure', label: 'Open Exposure' } },
+    ],
+  };
+}
+DRILL.estate = estateDrill;
+
+function openDrill(tile, from) {
+  const make = DRILL[tile.id.replace('rep-', '').replace('kevtrend', 'kevt')];
+  if (!make) return;
+  nxListModal($('h2', tile).textContent, make(), from || tile);
+}
+
+function wireDrills() {
+  $$('.repgrid [data-drill]').forEach((b) => b.addEventListener('click', () => openDrill(b.closest('section'), b)));
+  /* The whole tile opens it too, except the chart itself (hover and tap
+     read its points), the legend, and the tile's own buttons. */
+  $$('#rep-hero, #rep-estate, #rep-raise, #rep-failed, #rep-cov, #rep-kevtrend').forEach((t) => {
+    t.classList.add('is-drill');
+    t.addEventListener('click', (e) => {
+      if (e.target.closest('svg, .nxc-key, button, a, input, .nx-pop, .estate-why')) return;
+      openDrill(t);
+    });
+  });
+}
+
+/* --------------------------------------------------------- Patch Tuesday */
+
+async function loadPT() {
+  const el = $('#pt-card');
+  try {
+    const list = await api('/api/pt-report');
+    const m = (list.months || [])[0];
+    if (!m) { el.innerHTML = '<div class="emptystate panel"><b>No Patch Tuesday month built yet.</b></div>'; $('#pt-note').textContent = ''; return; }
+    const href = `/patch-tuesday?month=${encodeURIComponent(m.id)}`;
+    $('#pt-go').href = href;
+    $('#pt-go').textContent = `Open ${m.label.split(' ')[0]} →`;
+    $('#pt-note').textContent = `${m.label} · released ${new Date(m.released).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+    const draw = (d) => {
+      const s = (d && d.progress && d.progress.series) || [];
+      const last = s[s.length - 1];
+      const first = s[0];
+      const hosts = last ? last.open_hosts : d && d.hosts;
+      const kinds = d && d.by_kind ? ['server', 'endpoint'].filter((k) => d.by_kind[k]).map((k) => `${num(d.by_kind[k])} ${k}s`).join(' · ') : '';
+      const zd = (d && d.zero_days) || [];
+      const t = d && d.totals;
+      el.innerHTML = `<a class="pt-card-link" href="${href}">
+        <div class="pt-figs">
+          <div><span class="pt-fig">${hosts != null ? num(hosts) : '—'}</span><span class="pt-lab">hosts missing a fix${last ? `, day ${last.since}` : ''}</span>
+            ${kinds ? `<span class="pt-sub">${esc(kinds)}</span>` : ''}${first && last && first !== last ? `<span class="pt-sub">${num(first.open_hosts)} on day ${first.since}</span>` : ''}</div>
+          <div><span class="pt-fig">${num(m.cves)}</span><span class="pt-lab">Microsoft CVEs</span>${t ? `<span class="pt-sub">${num(t.critical)} critical</span>` : ''}</div>
+          <div><span class="pt-fig${m.exploited ? ' is-bad' : ''}">${num(m.exploited)}</span><span class="pt-lab">exploited in the wild</span>
+            ${zd.length ? `<span class="pt-sub">${zd.slice(0, 2).map((z) => `${esc(z.cve)}: ${num(z.hosts || 0)} hosts`).join(' · ')}</span>` : ''}</div>
+        </div>
+        ${m.headline ? `<p class="pt-head"><span class="pt-ai-tag" title="Written by AI when the month was last built. Its numbers are as of then; the figures above are live.">AI write-up${m.ai_at ? `, ${esc(new Date(m.ai_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }))}` : ''}</span> ${esc(m.headline)}</p>` : ''}</a>`;
+    };
+    draw(null);
+    draw(await api(`/api/pt-report/${encodeURIComponent(m.id)}`).catch(() => null));
+  } catch (e) {
+    el.innerHTML = `<div class="emptystate panel"><b>Patch Tuesday could not be read.</b> ${esc(e.message)}</div>`;
+    $('#pt-note').textContent = '';
+  }
+}
+
+/* An in-page status card (Known-exploited, End of life) scrolls to its tile. */
+function ragJump(e) {
+  const a = e.target.closest('a.rag[href^="#"]');
+  if (!a) return;
+  const t = $(a.getAttribute('href'));
+  if (!t) return;
+  e.preventDefault();
+  t.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  t.classList.add('is-flash');
+  setTimeout(() => t.classList.remove('is-flash'), 1600);
+}
+
+/* The KEV table's CVE opens the board's own host drawer (look.js), as the
+   banner at the top does. Delegated, because the table is redrawn on every period. */
+function openKevRow(e) {
+  if (e.target.closest('a, th')) return;
+  const tr = e.target.closest('tbody tr');
+  const b = tr && $('[data-cve]', tr);
+  if (!b || typeof nxCveDrawer !== 'function' || !intel) return;
+  const rows = ((intel.kev || {}).top || []).map((r) => (kevRich && kevRich.get(r.cve_id)) || ({
+    cve_id: r.cve_id, product: r.product, asset_count: r.hosts, kev_source: r.list,
+    plane: r.planes.length > 1 ? 'both' : r.planes[0], age_days: r.days_open, epss: null, src: null,
+  }));
+  const row = rows.find((r) => r.cve_id === b.dataset.cve);
+  if (row) nxCveDrawer(row, rows);
+}
+
+/* The reporting period is a view choice like any other: it survives leaving the
+   page and goes in the URL, so "the last quarter view" is a link you can send. */
+const view = viewState('reports', { period: '7' });
+
+document.addEventListener('DOMContentLoaded', () => {
+  startClock();
+  view.apply({ period: '#period' });
+  $('#period').addEventListener('change', async (e) => {
+    view.set({ period: e.target.value });
+    render();                                  // the VM half at once
+    renderAI();                                // this period's AI summary, if one is held
+    aiLoad();
+    loadEstate(Number(e.target.value));
+    await loadIntel(Number(e.target.value));   // then the period's "new this period" counts
+    render();
+  });
+  $('#ai-btn').addEventListener('click', () => runAI(false));
+  $('#ai-regen').addEventListener('click', () => runAI(true));
+  $('#ai-copy').addEventListener('click', copyAI);
+  $('#pdf').addEventListener('click', (e) => exportPDF(e.currentTarget));
+  $('#kev-table').addEventListener('click', openKevRow);
+  $('#rag').addEventListener('click', ragJump);
+  $('#estate-metric').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-m]');
+    if (!b) return;
+    estateMetric = b.dataset.m;
+    $$('#estate-metric [data-m]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    renderEstate();
+  });
+  wireDrills();
+  loadPT();
+  load().catch((e) => { vmFail($('#rag'), e); $('#summary').innerHTML = `<li>${esc(e.message)}</li>`; });
+  loadQueue();
+  aiLoad();
+});
+</script>
+{% endblock %}

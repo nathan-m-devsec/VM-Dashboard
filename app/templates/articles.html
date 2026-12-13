@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Article check{% endblock %}
+
+{% block content %}
+{# "Is this us?" for an article (static/articles.js, app/core/article_check.py).
+   The AI chat's layout on purpose (same rail of boxes, same reading column,
+   same answer styling), so it feels like one assistant, not a second tool:
+   the rail lists every article the team has checked; the column takes a link
+   or pasted text and shows the report. #}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Article check</h1></div>
+    <p class="nx-sub">Paste an article · the AI researches the issue, then checks it against this dashboard · every check is kept for the team</p>
+  </div>
+  <div class="nx-actions">
+    <button type="button" class="nx-btn" id="ac-new">
+      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" focusable="false">
+        <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      New check
+    </button>
+  </div>
+</header>
+
+<div class="cx ac">
+  <aside class="cx-rail" aria-label="Searched articles">
+    <section class="cx-card">
+      <h2 class="cx-cardh">Searched articles</h2>
+      <div class="cx-status" id="ac-quota">Loading…</div>
+      <label class="vh" for="ac-filter">Filter searched articles</label>
+      <input type="search" class="ac-filter" id="ac-filter" placeholder="Filter…" autocomplete="off">
+      <ol class="ac-list" id="ac-list" aria-label="Articles checked, newest first"></ol>
+    </section>
+
+    <details class="cx-about cx-card">
+      <summary>How this works</summary>
+      <ul>
+        <li><b>Research</b>: the AI reads the article and checks it against public records (NVD, KEV, EPSS, OSV) and the vendor's advisory{% if article_web_search %}, using web search only when those don't settle it{% endif %}. This step sees nothing about our estate.</li>
+        <li><b>Estate</b>: the dashboard's own tools answer two questions. Are we exposed? Would the dashboard have shown it? This step has no web access.</li>
+        <li>Every point cites its source. Click a chip such as <span class="cx-chipdemo">V2</span> to see the row behind it. Anything not in the data is <span class="bf-unver">marked like this</span>.</li>
+        <li>Links are read with safeguards: public sites only, no internal addresses, a size cap, and no cookies or credentials.</li>
+        <li>Hostnames stay on this machine; the AI sees HOST-1, HOST-2…</li>
+      </ul>
+    </details>
+  </aside>
+
+  <section class="cx-main ac-main is-empty" id="ac-main">
+    <div class="cx-empty">
+      <h2>Is this article about us?</h2>
+      <p class="ac-lede">Paste a link to the article, or its text, and it will check whether we're exposed and whether the dashboard would have shown it.</p>
+      {% if mock %}
+      <details class="cx-card cx-about">
+        <summary>Written demo check · NemesIIS</summary>
+        <p><strong>Public reporting.</strong> Unit 42 reported exploitation of CVE-2026-142748 and Microsoft published a security update.</p>
+        <p><strong>Fictional estate check.</strong> Acme has two exposed example hosts, one of which is contained, and one host with remediation verified.</p>
+        <p><a class="src" href="https://unit42.paloaltonetworks.com/nemesiis-cve-2026-142748/" target="_blank" rel="noopener noreferrer">Read the public threat brief</a> · <a class="src" href="/vm/exposure?q=demo-iis">View the example hosts</a></p>
+      </details>
+      {% endif %}
+    </div>
+
+    <form class="ac-form" id="ac-form" novalidate>
+      <div class="ac-tabs" role="tablist" aria-label="How to give the article">
+        <button type="button" role="tab" id="ac-tab-url" aria-selected="true" aria-controls="ac-pane-url">Link</button>
+        <button type="button" role="tab" id="ac-tab-text" aria-selected="false" aria-controls="ac-pane-text">Paste text</button>
+      </div>
+      <div class="ac-pane" id="ac-pane-url" role="tabpanel" aria-labelledby="ac-tab-url">
+        <label class="vh" for="ac-url">Article link</label>
+        <div class="cx-box ac-urlbox">
+          <input type="url" id="ac-url" inputmode="url" autocomplete="off" spellcheck="false"
+                 maxlength="2000" placeholder="https://…">
+          <button type="submit" class="nx-btn nx-btn-primary ac-go" id="ac-go-url">Check</button>
+        </div>
+        <div class="cx-hint">Many news sites block automated readers. If the link won't load, paste the text instead.</div>
+      </div>
+      <div class="ac-pane" id="ac-pane-text" role="tabpanel" aria-labelledby="ac-tab-text" hidden>
+        <label class="vh" for="ac-title">Title (optional)</label>
+        <input type="text" class="ac-title" id="ac-title" maxlength="300" placeholder="Title (optional)">
+        <label class="vh" for="ac-text">Article text</label>
+        <textarea class="ac-text" id="ac-text" rows="8" maxlength="200000"
+                  placeholder="Paste the article's text…"></textarea>
+        <div class="ac-textfoot">
+          <span class="cx-hint" id="ac-count">0 characters</span>
+          <button type="submit" class="nx-btn nx-btn-primary ac-go" id="ac-go-text" disabled>Check</button>
+        </div>
+      </div>
+    </form>
+    <div class="cx-notice ac-notice" id="ac-notice" role="status" hidden></div>
+
+    <article class="ac-report" id="ac-report" aria-live="polite" hidden></article>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}<script src="/static/articles.js?v={{ assets_version }}"></script>{% endblock %}

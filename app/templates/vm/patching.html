@@ -1,0 +1,803 @@
+{% extends "vm/_base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Patching{% endblock %}
+
+{% block content %}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Patching</h1></div>
+    <div id="fresh" class="vnote" hidden></div>
+  </div>
+  <div class="nx-actions">
+    <div class="nx-seg" role="group" aria-label="Which machines">
+      <button type="button" class="btn" data-scope="endpoints" aria-pressed="true" title="Workplace IT endpoints, from NinjaOne">Endpoints</button>
+      <button type="button" class="btn" data-scope="servers" aria-pressed="false" title="Cloud Ops servers, from ManageEngine">Servers</button>
+      <button type="button" class="btn" data-scope="all" aria-pressed="false">All</button>
+    </div>
+    <button class="nx-btn nx-btn-primary" id="refresh">Refresh NinjaOne</button>
+    <button class="nx-btn nx-btn-primary" id="refresh-me" hidden>Refresh ManageEngine</button>
+  </div>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><span class="klab" id="k-out-lab">Outstanding</span><span class="kfig pending" id="k-out">—</span><span class="knote" id="k-out-note">missed + failed installs</span></div>
+  <div class="kpi"><span class="klab">Failed</span><span class="kfig pending" id="k-failed">—</span><span class="knote">install attempted and errored</span></div>
+  <div class="kpi"><span class="klab">Awaiting reboot</span><span class="kfig pending" id="k-reboot">—</span><span class="knote" id="k-reboot-note">installed, not yet effective</span></div>
+  <div class="kpi"><span class="klab" id="k-raise-lab">To raise with Workplace IT</span><span class="kfig pending" id="k-raise">—</span><span class="knote" id="k-raise-note">—</span></div>
+  <div class="kpi"><span class="klab">Devices affected</span><span class="kfig pending" id="k-dev">—</span><span class="knote">have at least one outstanding item</span></div>
+</div>
+
+<div class="rp-tabs" role="tablist" aria-label="Patching views" id="srv-tabs" hidden>
+  <button type="button" class="rp-tab" role="tab" id="tab-triage" data-tab="triage" aria-controls="t-triage" aria-selected="true">Missing patches</button>
+  <button type="button" class="rp-tab" role="tab" id="tab-cycles" data-tab="cycles" aria-controls="t-cycles" aria-selected="false" tabindex="-1">Patch cycles <span class="rp-tabn" id="tab-cycles-n"></span></button>
+  <button type="button" class="rp-tab" role="tab" id="tab-rings" data-tab="rings" aria-controls="t-rings" aria-selected="false" tabindex="-1">Patch rings <span class="rp-tabn" id="tab-rings-n"></span></button>
+  <button type="button" class="rp-tab" role="tab" id="tab-deploy" data-tab="deploy" aria-controls="t-deploy" aria-selected="false" tabindex="-1">Deployments <span class="rp-tabn" id="tab-deploy-n"></span></button>
+</div>
+
+<section class="tile" id="t-triage" data-nx-auto role="tabpanel" aria-labelledby="tab-triage">
+  <div class="tile-head">
+    <h2>Patch triage</h2>
+    <span class="tile-note" id="rowcount">—</span>
+    <span class="spacer" style="flex:1"></span>
+    <div class="nx-seg" role="group" aria-label="One row per">
+      <button type="button" class="btn" data-by="device" aria-pressed="true" title="One row per device and patch">By device</button>
+      <button type="button" class="btn" data-by="patch" aria-pressed="false" title="One row per patch, with how many devices lack it">By patch</button>
+    </div>
+    <button class="btn" id="csv">Export CSV</button>
+    <button type="button" class="nx-iconbtn" data-density aria-pressed="false" aria-label="Compact rows" title="Compact rows">{{ icon("density", 18) }}</button>
+  </div>
+
+  <div class="vmbar">
+    <div class="searchbox" style="max-width:240px">
+      <input id="q" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Search device, patch or KB…" aria-label="Search">
+      <button class="sclear" id="qclear" hidden aria-label="Clear search">&times;</button>
+    </div>
+    <span class="tglabel">State</span>
+    <button class="btn" data-f="st" data-v="out" aria-pressed="true">Outstanding</button>
+    <button class="btn" data-f="st" data-v="failed" aria-pressed="false">Failed</button>
+    <button class="btn" data-f="st" data-v="missed" aria-pressed="false">Missed</button>
+    <button class="btn" data-f="st" data-v="reboot" aria-pressed="false">Awaiting reboot</button>
+    <button class="btn" data-f="st" data-v="" aria-pressed="false">All</button>
+    <span class="spacer"></span>
+    <select class="vmsel" id="dept" aria-label="Department or domain" style="max-width:210px"><option value="">All departments</option></select>
+    <select class="vmsel" id="sevsel" aria-label="Severity">
+      <option value="">Any severity</option><option value="critical">Critical</option>
+      <option value="important">Important / high</option><option value="moderate">Moderate</option>
+    </select>
+    <select class="vmsel" id="age" aria-label="Minimum age">
+      <option value="0">Any age</option><option value="7">7 days and older</option>
+      <option value="14">14 days and older</option><option value="30">30 days and older</option>
+    </select>
+  </div>
+
+  <div class="vtwrap" style="--vt-height:calc(100vh - 408px);min-height:300px">
+    <table class="vt" id="tbl">
+      <thead><tr>
+        <th class="sortable" data-key="asset" data-dir="asc">Device <span class="sarrow"></span></th>
+        <th class="sortable" data-key="patch" data-dir="asc">Patch <span class="sarrow"></span></th>
+        <th class="sortable" data-key="sev" data-dir="desc" style="width:96px">Severity <span class="sarrow"></span></th>
+        <th class="sortable" data-key="status" data-dir="asc" style="width:118px">State <span class="sarrow"></span></th>
+        <th class="sortable num" data-key="outDays" style="width:96px" id="th-out" title="Days since the device first lacked the patch"><span id="th-out-lab">Outstanding</span> <span class="sarrow"></span></th>
+      </tr></thead>
+      <tbody id="rows"><tr><td colspan="5" class="loading">Loading…</td></tr></tbody>
+    </table>
+    <table class="vt" id="ptbl" hidden>
+      <thead><tr>
+        <th>Patch</th>
+        <th style="width:96px">Severity</th>
+        <th class="num" style="width:92px" title="Devices lacking it">Devices</th>
+        <th class="num" style="width:80px" title="Devices where the install failed">Failed</th>
+        <th class="num" style="width:96px" title="The longest it has been outstanding">Oldest</th>
+      </tr></thead>
+      <tbody id="prows"></tbody>
+    </table>
+  </div>
+  <div id="footer"></div>
+</section>
+
+<section class="tile" id="t-cycles" data-nx-auto hidden role="tabpanel" aria-labelledby="tab-cycles">
+  <div class="tile-head">
+    <h2>Patch cycles</h2>
+    <span class="tile-note" id="cyc-note">NinjaOne's patch policies · read-only</span>
+    <span class="spacer" style="flex:1"></span>
+    <div class="nx-seg" role="group" aria-label="Show">
+      <button type="button" class="btn" data-cyc="policies" aria-pressed="true" title="One row per patch policy">Policies</button>
+      <button type="button" class="btn" data-cyc="devices" aria-pressed="false" title="Devices on a policy that does not patch them, or with no installs in two cycles">Devices to look at <span class="rp-tabn" id="cyc-flag-n"></span></button>
+    </div>
+    <button class="btn" id="cyc-csv">Export CSV</button>
+  </div>
+  <div class="vmbar" id="cyc-filter" hidden>
+    <span class="tglabel">Policy</span>
+    <span class="vflag" id="cyc-pol"></span>
+    <button class="btn" id="cyc-pol-clear">Show every policy</button>
+  </div>
+  <div class="vtwrap" style="--vt-height:calc(100vh - 470px);min-height:240px">
+    <table class="vt" id="cyc-tbl">
+      <thead><tr>
+        <th>Policy</th>
+        <th class="num" style="width:84px">Devices</th>
+        <th class="num" style="width:120px" id="cyc-th-this">This cycle</th>
+        <th class="num" style="width:100px" id="cyc-th-last">Last cycle</th>
+        <th class="num" style="width:96px" title="Members Ninja has heard from in the last 14 days with no OS update in either cycle">Neither</th>
+        <th style="width:190px" title="The days most of this cycle's installs landed">Busiest days</th>
+        <th class="num" style="width:100px">Last install</th>
+      </tr></thead>
+      <tbody id="cyc-rows"></tbody>
+    </table>
+    <table class="vt" id="cyf-tbl" hidden>
+      <thead><tr>
+        <th>Device</th>
+        <th style="width:150px">Type</th>
+        <th>Policy</th>
+        <th style="width:240px">Why</th>
+        <th class="num" style="width:100px">Last install</th>
+      </tr></thead>
+      <tbody id="cyf-rows"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="tile" id="t-rings" data-nx-auto hidden role="tabpanel" aria-labelledby="tab-rings">
+  <div class="tile-head">
+    <h2>Patch rings</h2>
+    <span class="tile-note" id="ring-note">ManageEngine's automatic deployment tasks · read-only</span>
+    <span class="spacer" style="flex:1"></span>
+    <button class="btn" id="ring-csv">Export CSV</button>
+  </div>
+  <div class="vtwrap" style="--vt-height:calc(100vh - 470px);min-height:240px">
+    <table class="vt" id="ring-tbl">
+      <thead><tr>
+        <th>Task</th>
+        <th style="width:96px">Platform</th>
+        <th class="num" style="width:90px">Servers</th>
+        <th style="width:240px">Deployment policy</th>
+        <th class="num" style="width:110px">Changed</th>
+      </tr></thead>
+      <tbody id="ring-rows"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="tile" id="t-deploy" data-nx-auto hidden role="tabpanel" aria-labelledby="tab-deploy">
+  <div class="tile-head">
+    <h2>Server deployments</h2>
+    <span class="tile-note" id="dep-note">ManageEngine's one-off patch tasks · read-only</span>
+    <span class="spacer" style="flex:1"></span>
+    <select class="vmsel" id="dep-st" aria-label="Task status">
+      <option value="">Every task</option><option value="failed">With failures</option><option value="active">In progress or retrying</option>
+    </select>
+    <button class="btn" id="dep-csv">Export CSV</button>
+  </div>
+  <div class="vtwrap" style="--vt-height:calc(100vh - 470px);min-height:240px">
+    <table class="vt" id="dep-tbl">
+      <thead><tr>
+        <th>Task</th>
+        <th style="width:150px">Status</th>
+        <th class="num" style="width:80px">Targets</th>
+        <th class="num" style="width:90px">Succeeded</th>
+        <th class="num" style="width:76px">Failed</th>
+        <th class="num" style="width:80px">Pending</th>
+        <th class="num" style="width:110px">Changed</th>
+      </tr></thead>
+      <tbody id="dep-rows"></tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+
+{% block vmscript %}
+<script nonce="{{ csp_nonce }}">
+/* Patch triage — one row per device × outstanding patch, from two sources:
+   NinjaOne for Workplace IT's endpoints and ManageEngine for Cloud Ops' servers.
+The switch picks which; "All" shows both, each row keeping
+   its own source.
+
+   "Outstanding" means missed or failed. Awaiting-reboot is tracked separately
+   because it is a different action (someone has to restart the machine) and
+   lumping it in overstates the patching backlog. ManageEngine counts security
+   and third-party updates only; bugfix and optional updates are in the host
+   drawer on Exposure, not here.
+
+   RAISE_AFTER_DAYS is the line between "the tool's own retry will get it" and
+   "this needs a human conversation". For NinjaOne it is days since the device
+   first lacked the patch; ManageEngine does not record that, so for servers it
+   is days since the patch was released.
+
+   OVERDUE_DAYS: a server patch out under 30 days is this
+   month's cycle in flight, not a backlog -- Cloud Ops' rings run to week four
+   after release, and ManageEngine's own health policy ignores the last 30
+   days. Servers lead with what is overdue; the full count stays beside it. */
+
+const RAISE_AFTER_DAYS = 7;
+const OVERDUE_DAYS = 30;
+let patches = [], ninjaAt = null, meAt = null, deployments = [], rings = null, showAll = false;
+let meLoaded = false, matrix = null, cycles = null, cyclesMeta = {};
+/* Survives leaving the page and is reflected in the URL - see viewState(). */
+const view = viewState('patching', {
+  scope: 'endpoints', st: 'out', q: '', dept: '', sev: '', age: 0, sort: 'priority', dir: 'desc', dep: '', by: 'device',
+  tab: 'triage', cyc: 'policies', cycp: '',
+});
+const filters = view.all;
+const sort = { get key() { return view.get('sort'); }, set key(v) { view.set({ sort: v }); },
+               get dir() { return view.get('dir'); }, set dir(v) { view.set({ dir: v }); } };
+
+const OWNER = { endpoints: 'Workplace IT', servers: 'Cloud Ops', all: 'Workplace IT or Cloud Ops' };
+const inScope = (p) => filters.scope === 'all'
+  || (filters.scope === 'servers' ? p.source === 'manageengine' : p.source === 'ninjaone');
+const outDays = (p) => Number(p.days_outstanding ?? p.age ?? 0);
+const isOut = (p) => p.status === 'missed' || p.status === 'failed';
+/* Worth raising. NinjaOne rows carry past_cycle from the API: trends.past_cycle,
+   the rule Posture's "to raise" counts by (past the Workplace IT cycle, or failed 7
+   days+ when the patch has no month), so the two pages agree. ManageEngine rows
+   have no cycle: failing for long enough that the retry has plainly not worked. */
+const isRaise = (p) => (typeof p.past_cycle === 'boolean' ? p.past_cycle
+  : p.status === 'failed' && outDays(p) >= RAISE_AFTER_DAYS);
+const isOverdue = (p) => isOut(p) && outDays(p) >= OVERDUE_DAYS;
+/* Severity in order, not alphabetical ("critical" < "high" < "low" < "moderate"). */
+const SEV_RANK = { critical: 4, high: 3, important: 3, moderate: 2, medium: 2, low: 1 };
+const sevRank = (p) => SEV_RANK[String(p.sev || '').toLowerCase()] || 0;
+
+/* Who a row is raised with: the raising-to matrix's areas by hostname pattern
+   (DemoApp's "DEMOAPP-*", "*.DEMOAPP*"), else the tool's owner -- Cloud Ops for
+   ManageEngine's servers, Workplace IT for NinjaOne's endpoints. */
+const globRe = (pat) => new RegExp(`^${String(pat).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i');
+const areaCache = new Map();
+function areaOf(p) {
+  const fallback = p.source === 'manageengine' ? 'Cloud Ops' : 'Workplace IT';
+  if (!matrix) return fallback;
+  if (areaCache.has(p.asset)) return areaCache.get(p.asset);
+  const name = String(p.asset || '');
+  const hit = (matrix.areas || []).find((a) => ((a.match || {}).hosts || []).some((pat) => globRe(pat).test(name)));
+  const out = hit ? hit.name : fallback;
+  areaCache.set(p.asset, out);
+  return out;
+}
+
+const SEV = { critical: 'sev-crit', important: 'sev-sev', high: 'sev-sev', moderate: 'sev-mod', low: 'sev-low' };
+const sevKey = (p) => { const s = String(p.sev || '').toLowerCase(); return s === 'high' ? 'important' : s; };
+const STATE = {
+  failed: ['warn', 'Failed', 'The install ran and errored. The tool will retry, but a persistent failure needs a human.'],
+  missed: ['', 'Missing', 'Offered to the device and not installed yet.'],
+  reboot: ['acc', 'Awaiting reboot', 'Installed, but not in effect until the machine restarts.'],
+};
+
+function matches(p) {
+  if (!inScope(p)) return false;
+  if (filters.st === 'out' ? !isOut(p) : filters.st && p.status !== filters.st) return false;
+  if (filters.dept && p.dept !== filters.dept) return false;
+  if (filters.sev && sevKey(p) !== filters.sev) return false;
+  if (filters.age && outDays(p) < filters.age) return false;
+  if (filters.q) {
+    const hay = `${p.asset || ''} ${p.patch || ''} ${p.cve || ''} ${p.type || ''} ${p.kb || ''} ${p.bulletin || ''} ${p.owner || ''} ${p.build ? `build-${p.build}` : ''}`.toLowerCase();
+    if (!hay.includes(filters.q)) return false;
+  }
+  return true;
+}
+
+function render() {
+  const tbody = $('#rows');
+  const scoped = patches.filter(inScope);
+  const all = scoped.filter(matches).sort((a, b) => {
+    /* The default: oldest-first led with Low gnome packages on
+       one offline test laptop. Priority puts what to raise first, then
+       severity, then machines that can be patched (online), then age. */
+    if (sort.key === 'priority') {
+      return (isRaise(b) - isRaise(a)) || (sevRank(b) - sevRank(a))
+        || ((a.offline ? 1 : 0) - (b.offline ? 1 : 0)) || (outDays(b) - outDays(a));
+    }
+    if (sort.key === 'sev') return cmp(sevRank(a), sevRank(b), sort.dir);
+    if (sort.key === 'outDays') return cmp(outDays(a), outDays(b), sort.dir);
+    return cmp(a[sort.key], b[sort.key], sort.dir);
+  });
+  markSort($('#tbl'), sort);
+  const byPatch = filters.by === 'patch';
+  $('#tbl').hidden = byPatch;
+  $('#ptbl').hidden = !byPatch;
+  const builds = new Set(scoped.filter((p) => p.build).map((p) => p.build)).size;
+  $('#rowcount').textContent = `${num(all.length)} of ${num(scoped.length)} records`
+    + (builds && filters.scope !== 'endpoints' ? ` · ${num(builds)} server build groups` : '')
+    + (sort.key === 'priority' ? ' · to raise first, then severity' : '');
+  kpis(scoped);
+  if (byPatch && all.length) { renderByPatch(all); return; }
+  $('#tbl').hidden = false;
+  $('#ptbl').hidden = true;
+
+  if (!all.length) {
+    const none = filters.scope === 'servers' ? !meAt : filters.scope === 'endpoints' ? !ninjaAt : !(meAt || ninjaAt);
+    const tool = filters.scope === 'servers' ? 'ManageEngine' : filters.scope === 'endpoints' ? 'NinjaOne' : 'NinjaOne or ManageEngine';
+    tbody.innerHTML = `<tr><td colspan="5"><div class="emptystate panel">
+      <b>${none ? `No ${tool} data cached yet.` : 'Nothing matches these filters.'}</b>
+      <span class="hint">${none
+        ? `Nothing has been fetched, so this is empty rather than reporting a clean fleet. Use Refresh ${tool}.`
+        : 'Clear a filter to widen the view — or the fleet really is current for this slice.'}</span>
+    </div></td></tr>`;
+    $('#footer').innerHTML = '';
+    return;
+  }
+
+  const rows = showAll ? all : all.slice(0, ROW_CAP);
+  tbody.innerHTML = rows.map((p) => {
+    const d = outDays(p);
+    const st = STATE[p.status] || ['', p.status || '—', ''];
+    const sev = String(p.sev || '').toLowerCase();
+    const server = p.source === 'manageengine';
+    const sub = [p.type, p.kb && !String(p.patch || '').toUpperCase().includes(p.kb) ? p.kb : '', p.cve].filter(Boolean).join(' · ');
+    return `<tr>
+      <td>
+        <div class="vhost">${esc(p.asset || '—')}
+          ${p.offline ? `<span class="vflag" title="${server ? 'The ManageEngine agent is down' : 'Ninja has not heard from this device recently'} — it cannot be patched while it is offline">offline</span>` : ''}
+          ${isRaise(p) ? `<span class="vflag warn" title="${server ? 'Failing for longer than the retry window' : 'Past the Workplace IT patch cycle'} — worth raising with ${esc(areaOf(p))}">raise · ${esc(areaOf(p))}</span>` : ''}
+          ${p.build ? `<button type="button" class="vflag vflag-btn" data-build="${p.build}" title="One of ${p.build_size} servers lacking the same patches: probably one image, so fixing the image fixes them all. Click to list the group.">build ${p.build} · ${p.build_size}</button>` : ''}
+        </div>
+        <div class="vsub">${filters.scope === 'all' ? `${server ? 'Server' : 'Endpoint'} · ` : ''}${esc(p.dept || '')}${p.owner ? ` · ${esc(p.owner)}` : ''}${p.os ? ' · ' + esc(p.os) : ''}</div>
+      </td>
+      <td>
+        <div style="font-size:12.5px;color:var(--ink-2)">${esc(p.patch || '—')}</div>
+        ${p.error ? `<div class="vsub" style="color:var(--sev-crit)" title="${esc(p.error)}">${esc(p.error)}</div>`
+          : `<div class="vsub">${esc(sub)}</div>`}
+      </td>
+      <td>${p.sev ? `<span class="sev ${SEV[sev] || 'sev-low'}">${esc(p.sev)}</span>` : '—'}</td>
+      <td><span class="vflag ${st[0]}" title="${esc(st[2])}">${esc(st[1])}</span></td>
+      <td class="num"><span class="vmono${d >= RAISE_AFTER_DAYS * 2 ? ' stale' : ''}" title="${server ? (p.status === 'reboot' ? 'Days since ManageEngine last patched it' : 'Days since the patch was released') : 'Days since the device first lacked the patch'}">${d}d</span>${filters.scope === 'all' && server ? '<div class="vsub">since release</div>' : ''}</td>
+    </tr>`;
+  }).join('');
+  $('#footer').innerHTML = capFooter(rows.length, all.length, () => { showAll = true; render(); });
+}
+
+/* One row per patch: what the patching team deploys from. Grouped by the
+   patch's name within its source; the filters above still apply. */
+function renderByPatch(all) {
+  const groups = new Map();
+  all.forEach((p) => {
+    if (p.status === 'reboot') return;
+    const k = `${p.source}|${p.patch}`;
+    let g = groups.get(k);
+    if (!g) {
+      g = { patch: p.patch, kb: p.kb, type: p.type, sev: p.sev, source: p.source,
+            devices: new Set(), failed: new Set(), oldest: 0, builds: new Set() };
+      groups.set(k, g);
+    }
+    g.devices.add(p.asset);
+    if (p.status === 'failed') g.failed.add(p.asset);
+    if (p.build) g.builds.add(p.build);
+    g.oldest = Math.max(g.oldest, outDays(p));
+  });
+  const list = [...groups.values()].sort((a, b) => b.devices.size - a.devices.size || b.oldest - a.oldest);
+  $('#rowcount').textContent = `${num(list.length)} patches · ${num(all.length)} records`;
+  const rows = showAll ? list : list.slice(0, ROW_CAP);
+  $('#prows').innerHTML = rows.length ? rows.map((g) => {
+    const sev = String(g.sev || '').toLowerCase();
+    const sub = [filters.scope === 'all' ? (g.source === 'manageengine' ? 'Servers' : 'Endpoints') : '', g.type,
+      g.kb && !String(g.patch || '').toUpperCase().includes(g.kb) ? g.kb : '',
+      g.builds.size ? `${g.builds.size} build group${g.builds.size === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+    return `<tr class="vrow-click" data-patch="${esc(g.patch || '')}" tabindex="0" title="List the devices lacking it">
+      <td><div style="font-size:12.5px;color:var(--ink-2)">${esc(g.patch || '—')}</div><div class="vsub">${esc(sub)}</div></td>
+      <td>${g.sev ? `<span class="sev ${SEV[sev] || 'sev-low'}">${esc(g.sev)}</span>` : '—'}</td>
+      <td class="num"><b>${num(g.devices.size)}</b></td>
+      <td class="num">${g.failed.size ? `<b style="color:var(--sev-crit)">${num(g.failed.size)}</b>` : '0'}</td>
+      <td class="num"><span class="vmono${g.oldest >= OVERDUE_DAYS ? ' stale' : ''}">${g.oldest}d</span></td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="5"><div class="emptystate panel"><b>Only restarts match these filters.</b></div></td></tr>';
+  $('#footer').innerHTML = capFooter(rows.length, list.length, () => { showAll = true; render(); });
+}
+
+/* A patch row or a build chip lists its devices: the search box takes it, so
+   it shows, can be cleared, and survives a reload like any other search. */
+function setQuery(q) {
+  $('#q').value = q;
+  view.set({ q: q.toLowerCase(), by: 'device' });
+  $('#qclear').hidden = !q;
+  $$('[data-by]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.by === 'device')));
+  showAll = false;
+  render();
+}
+
+/* The days column means different things per source: NinjaOne
+   records when a device first lacked a patch; ManageEngine only when Microsoft
+   released it, so a 2016 KB on a 2025 build reads thousands of days. Say so. */
+function daysHead() {
+  const [lab, tip] = ({
+    endpoints: ['Outstanding', 'Days since the device first lacked the patch'],
+    servers: ['Since release', "Days since the patch was released: ManageEngine does not record when a server first lacked it"],
+    all: ['Days', 'Endpoints: days since the device first lacked the patch. Servers: days since the patch was released (ManageEngine does not record when a server first lacked it)'],
+  })[filters.scope] || ['Outstanding', ''];
+  $('#th-out-lab').textContent = lab;
+  $('#th-out').title = tip;
+}
+
+function kpis(scoped) {
+  daysHead();
+  const set = (id, v, cls) => { const e = $(id); e.textContent = v; e.className = 'kfig' + (cls ? ' ' + cls : ''); };
+  const out = scoped.filter(isOut);
+  const failed = scoped.filter((p) => p.status === 'failed');
+  const reboot = scoped.filter((p) => p.status === 'reboot');
+  const raise = scoped.filter(isRaise);
+  if (filters.scope === 'servers') {
+    const overdue = out.filter(isOverdue);
+    $('#k-out-lab').textContent = `Overdue (${OVERDUE_DAYS} days+)`;
+    set('#k-out', num(overdue.length), overdue.length ? 'alert' : 'ok');
+    $('#k-out-note').textContent = `of ${num(out.length)} outstanding`;
+    $('#k-out-note').title = "Under 30 days is this month's cycle still going out: Cloud Ops' rings run to week four after release.";
+  } else {
+    $('#k-out-lab').textContent = 'Outstanding';
+    $('#k-out-note').title = '';
+    set('#k-out', num(out.length), out.length ? 'alert' : 'ok');
+    $('#k-out-note').textContent = filters.scope === 'endpoints' ? 'missed + failed installs'
+      : 'missed + failed installs · servers: security and third-party only';
+  }
+  set('#k-failed', num(failed.length), failed.length ? 'alert' : 'ok');
+  set('#k-reboot', num(reboot.length));
+  $('#k-reboot-note').textContent = `${num(new Set(reboot.map((p) => p.asset)).size)} devices need a restart`;
+  const byArea = {};
+  raise.forEach((p) => { const a = areaOf(p); byArea[a] = (byArea[a] || 0) + 1; });
+  const areas = Object.entries(byArea).sort((a, b) => b[1] - a[1]);
+  $('#k-raise-lab').textContent = areas.length === 1 ? `To raise with ${areas[0][0]}`
+    : areas.length ? 'To raise' : `To raise with ${OWNER[filters.scope]}`;
+  set('#k-raise', num(raise.length), raise.length ? 'alert' : 'ok');
+  $('#k-raise-note').textContent = areas.length > 1 ? areas.map(([a, n]) => `${a} ${num(n)}`).join(' · ')
+    : filters.scope === 'servers' ? `failing ${RAISE_AFTER_DAYS}d+ despite retries`
+    : filters.scope === 'endpoints' ? 'past the Workplace IT patch cycle'
+    : `past the Workplace IT cycle · servers failing ${RAISE_AFTER_DAYS}d+`;
+  set('#k-dev', num(new Set(out.map((p) => p.asset)).size));
+}
+
+function fillDepts() {
+  const depts = [...new Set(patches.filter(inScope).map((p) => p.dept).filter(Boolean))].sort();
+  $('#dept').innerHTML = `<option value="">${({ endpoints: 'All departments', servers: 'All domains' })[filters.scope] || 'All depts &amp; domains'}</option>` +
+    depts.map((d) => `<option>${esc(d)}</option>`).join('');
+  // The list only exists now, so a restored department has to be re-applied
+  // here, or the filter would be active while the control read "All".
+  $('#dept').value = filters.dept;
+  if ($('#dept').value !== filters.dept) view.set({ dept: '' });
+}
+
+function exportCSV() {
+  const rows = patches.filter(matches);
+  downloadCSV(`patch-triage-${filters.scope}-uk.csv`,
+    ['device', 'source', 'department_or_domain', 'rapid7_owner', 'raise_with', 'build_group', 'os', 'patch', 'kb',
+      'type', 'cve', 'severity', 'state', 'days_outstanding', 'overdue', 'offline', 'error'],
+    rows.map((p) => [p.asset, p.source, p.dept, p.owner, areaOf(p), p.build ? `${p.build} (${p.build_size} servers)` : '',
+      p.os, p.patch, p.kb, p.type, p.cve, p.sev, p.status, outDays(p),
+      p.source === 'manageengine' && isOverdue(p) ? 'yes' : '', p.offline ? 'yes' : '', p.error]));
+}
+
+/* ------------------------------------------------------- patch rings */
+
+const shortDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+function drawRings() {
+  /* OS rings first, then the third-party schedule, suspended last (as the
+     reader sorts them; repeated here so an older stored pull reads the same). */
+  const tasks = ((rings && rings.tasks) || []).slice().sort((a, b) => (a.suspended - b.suspended)
+    || (/^3rd party/i.test(a.name) - /^3rd party/i.test(b.name)) || String(a.name).localeCompare(String(b.name)));
+  $('#tab-rings-n').textContent = tasks.length ? num(tasks.length) : '';
+  if (!rings) {
+    $('#ring-note').textContent = 'Not read yet: the next ManageEngine refresh reads them';
+    $('#ring-rows').innerHTML = '<tr><td colspan="5"><div class="emptystate panel"><b>No patch rings read yet.</b><span class="hint">Use Refresh ManageEngine.</span></div></td></tr>';
+    return;
+  }
+  const short = rings.total && rings.read < rings.total;
+  $('#ring-note').textContent = rings.problem ? `Could not read the automatic tasks: ${rings.problem}`
+    : `${num(tasks.length)}${short ? ` of ${num(rings.total)}` : ''} automatic deployment tasks`
+      + `${short ? ' (ManageEngine lists its first 25 only)' : ''} · read-only`;
+  $('#ring-rows').innerHTML = tasks.map((t) => `<tr>
+      <td><div class="vhost">${esc(t.name || '—')}${t.suspended ? ' <span class="vflag" title="ManageEngine reports it suspended">suspended</span>' : ''}</div>
+        ${t.by ? `<div class="vsub">${esc(t.by)}</div>` : ''}</td>
+      <td>${esc(t.platform || '—')}</td>
+      <td class="num">${t.targets == null ? '—' : num(t.targets)}</td>
+      <td class="vsub">${esc(t.policy || '—')}</td>
+      <td class="num vsub">${esc(shortDate(t.modified))}</td>
+    </tr>`).join('');
+}
+
+function ringCSV() {
+  downloadCSV('manageengine-patch-rings.csv', ['task', 'platform', 'servers', 'policy', 'suspended', 'created', 'changed', 'by'],
+    ((rings && rings.tasks) || []).map((t) => [t.name, t.platform, t.targets, t.policy, t.suspended ? 'yes' : '',
+      t.created, t.modified, t.by]));
+}
+
+/* ------------------------------------------------------- deployments */
+
+const depActive = (d) => /progress|retry/i.test(d.status);
+function drawDeployments() {
+  $('#tab-deploy-n').textContent = deployments.length ? num(deployments.length) : '';
+  const list = deployments.filter((d) => (filters.dep === 'failed' ? d.failed > 0
+    : filters.dep === 'active' ? depActive(d) : true));
+  const failing = deployments.filter((d) => d.failed > 0).length;
+  $('#dep-note').textContent = `ManageEngine's patch tasks · ${num(deployments.length)} tasks · ${num(failing)} with failures · read-only`;
+  $('#dep-rows').innerHTML = list.length ? list.map((d) => `<tr>
+      <td><div class="vhost">${esc(d.name || '—')}</div>
+        <div class="vsub">${esc(d.action === 'uninstall' ? 'Uninstall' : 'Install')}${d.platform ? ` · ${esc(d.platform)}` : ''}${d.by ? ` · ${esc(d.by)}` : ''}</div></td>
+      <td><span class="vflag ${d.failed ? 'warn' : depActive(d) ? 'acc' : ''}">${esc(d.status || '—')}</span></td>
+      <td class="num">${num(d.targets)}</td>
+      <td class="num">${num(d.succeeded)}</td>
+      <td class="num">${d.failed ? `<b style="color:var(--sev-crit)">${num(d.failed)}</b>` : '0'}</td>
+      <td class="num">${num(d.pending)}</td>
+      <td class="num vsub">${d.modified ? esc(new Date(d.modified).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })) : '—'}</td>
+    </tr>`).join('')
+    : '<tr><td colspan="7"><div class="emptystate panel"><b>No tasks match.</b></div></td></tr>';
+}
+
+function depCSV() {
+  downloadCSV('manageengine-deployments.csv',
+    ['task', 'action', 'platform', 'status', 'targets', 'succeeded', 'failed', 'pending', 'not_applicable', 'created', 'changed', 'by'],
+    deployments.map((d) => [d.name, d.action, d.platform, d.status, d.targets, d.succeeded, d.failed, d.pending,
+      d.not_applicable, d.created, d.modified, d.by]));
+}
+
+/* ------------------------------------------------------- patch cycles
+
+   NinjaOne's patch policies. Its API gives no schedule
+   settings, so the schedule is read from the policy's name and the cycle
+   from the install history: a cycle runs from one Patch Tuesday to the next. */
+
+const dayMonth = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '—');
+const epochDay = (t) => (t ? new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '—');
+const KIND = {
+  disabled: ['warn', 'patching disabled', 'The policy name says patching is disabled: its devices get no OS patches from NinjaOne.'],
+  offline: ['warn', 'offline', 'A holding policy for offline servers: nothing is patched while they sit here.'],
+  none: ['warn', 'no policy', 'Ninja reports no policy for these devices.'],
+  test: ['', 'test', 'A test policy.'],
+};
+const ofPct = (n, of) => (of ? Math.round((n / of) * 100) : 0);
+/* The schedule from the name, then when installs actually land: a usual day
+   and hour each only when most installs share it (ninja_cycles._usual). */
+const usualText = (u) => {
+  if (!u) return '';
+  const hour = u.hour != null ? `around ${String(u.hour).padStart(2, '0')}:00 UTC` : '';
+  return u.day ? `installs mostly on ${u.day}${hour ? ` ${hour}` : ''}` : hour ? `installs mostly ${hour}` : '';
+};
+const policyWhen = (p) => {
+  const usual = usualText(p.usual);
+  if (p.schedule) return `${p.schedule}${usual ? ` · ${usual}` : ''}`;
+  if (p.kind === 'disabled' || p.kind === 'offline' || p.kind === 'none') return 'Not patched by NinjaOne';
+  return usual ? `Schedule not in the name · ${usual}` : 'Schedule not in the name';
+};
+
+function drawCycles() {
+  const c = cycles;
+  $('#tab-cycles-n').textContent = c ? num(c.policies.length) : '';
+  $('#cyc-flag-n').textContent = c && c.flags.length ? num(c.flags.length) : '';
+  const devView = filters.cyc === 'devices';
+  $$('[data-cyc]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cyc === filters.cyc)));
+  $('#cyc-tbl').hidden = devView;
+  $('#cyf-tbl').hidden = !devView;
+  $('#cyc-filter').hidden = !(devView && filters.cycp);
+  $('#cyc-pol').textContent = filters.cycp;
+  if (!c) {
+    $('#cyc-note').textContent = cyclesMeta.problem ? `Could not read NinjaOne's patch cycles: ${cyclesMeta.problem}`
+      : 'Not read yet: the next NinjaOne refresh reads them';
+    const empty = '<div class="emptystate panel"><b>No patch cycles read yet.</b><span class="hint">Use Refresh NinjaOne.</span></div>';
+    $('#cyc-rows').innerHTML = `<tr><td colspan="7">${empty}</td></tr>`;
+    $('#cyf-rows').innerHTML = `<tr><td colspan="5">${empty}</td></tr>`;
+    return;
+  }
+  $('#cyc-note').textContent = `${num(c.policies.length)} policies · ${num(c.devices)} devices · this cycle from Patch Tuesday ${dayMonth(c.patch_tuesday)} · OS updates only`
+    + `${c.short ? ' · install history cut short, figures may be low' : ''}`
+    + `${cyclesMeta.problem ? ` · last read failed (${cyclesMeta.problem}), showing the previous one` : ''} · read-only`;
+  $('#cyc-th-this').textContent = `Since ${dayMonth(c.patch_tuesday)}`;
+  $('#cyc-th-this').title = `Members with an install since Patch Tuesday, ${dayMonth(c.patch_tuesday)}`;
+  $('#cyc-th-last').textContent = `${dayMonth(c.previous)} cycle`;
+  $('#cyc-th-last').title = `Members with an install from ${dayMonth(c.previous)} to ${dayMonth(c.patch_tuesday)}`;
+  $('#cyc-note').title = 'An install counts when it is a Windows or macOS OS update. Defender definitions (daily), the malicious-software removal tool, drivers and Store app updates do not.';
+
+  if (!devView) {
+    $('#cyc-rows').innerHTML = c.policies.map((p) => {
+      const k = KIND[p.kind];
+      /* Device types in the tooltip; only a mixed policy names its odd ones
+         out under the count (a server on the workstation policy). */
+      const kinds = Object.entries(p.classes || {}).sort((a, b) => b[1] - a[1]).map(([n, v]) => `${num(v)} ${n}${v === 1 ? '' : 's'}`);
+      const flagged = c.flags.filter((f) => f.policy === p.name).length;
+      return `<tr class="vrow-click" data-policy="${esc(p.name)}" tabindex="0" title="${flagged ? `List its ${flagged} device${flagged === 1 ? '' : 's'} to look at` : 'No devices to look at'}">
+        <td><div class="vhost">${esc(p.name || '—')}${k ? ` <span class="vflag ${k[0]}" title="${esc(k[2])}">${esc(k[1])}</span>` : ''}${p.overrides ? ` <span class="vflag" title="Set on the device, not inherited from its organisation">${num(p.overrides)} set per device</span>` : ''}</div>
+          <div class="vsub" style="white-space:normal">${esc(policyWhen(p))}</div></td>
+        <td class="num" title="${esc(kinds.join(', '))}"><b>${num(p.members)}</b>${kinds.length > 1 ? `<div class="vsub">incl. ${esc(kinds.slice(1).join(', '))}</div>` : ''}</td>
+        <td class="num"><b>${num(p.this)}</b> <span class="vsub">${ofPct(p.this, p.members)}%</span></td>
+        <td class="num">${num(p.last)} <span class="vsub">${ofPct(p.last, p.members)}%</span></td>
+        <td class="num">${p.neither ? `<b style="color:var(--sev-crit)">${num(p.neither)}</b>` : '0'}</td>
+        <td class="vsub">${p.waves.length ? p.waves.map((w) => `${dayMonth(w.date)} · ${num(w.devices)}`).join('<br>') : '—'}</td>
+        <td class="num vsub">${epochDay(p.last_install)}</td>
+      </tr>`;
+    }).join('');
+    return;
+  }
+  const list = c.flags.filter((f) => !filters.cycp || f.policy === filters.cycp);
+  $('#cyf-rows').innerHTML = list.length ? list.map((f) => `<tr>
+      <td><div class="vhost">${esc(f.name)}${f.offline ? ' <span class="vflag" title="Ninja reports it offline">offline</span>' : ''}</div>
+        <div class="vsub">last seen ${epochDay(f.last_contact)}</div></td>
+      <td class="vsub">${esc(f.node_class)}</td>
+      <td class="vsub">${esc(f.policy)}</td>
+      <td><span class="vflag ${/^No installs/.test(f.reason) ? '' : 'warn'}">${esc(f.reason)}</span></td>
+      <td class="num vsub">${epochDay(f.last_install)}</td>
+    </tr>`).join('')
+    : `<tr><td colspan="5"><div class="emptystate panel"><b>Nothing to look at${filters.cycp ? ' on this policy' : ''}.</b><span class="hint">Every device is on a patching policy and has installed something in the last two cycles.</span></div></td></tr>`;
+}
+
+function showCycles(cyc, cycp = '') { view.set({ cyc, cycp }); drawCycles(); }
+
+function cyclesCSV() {
+  const c = cycles;
+  if (!c) return;
+  if (filters.cyc === 'devices') {
+    downloadCSV('ninjaone-devices-to-look-at.csv', ['device', 'type', 'policy', 'why', 'last_install_utc', 'last_seen_utc', 'offline'],
+      c.flags.filter((f) => !filters.cycp || f.policy === filters.cycp).map((f) => [f.name, f.node_class, f.policy, f.reason,
+        f.last_install ? new Date(f.last_install * 1000).toISOString() : '', f.last_contact ? new Date(f.last_contact * 1000).toISOString() : '',
+        f.offline ? 'yes' : '']));
+    return;
+  }
+  downloadCSV('ninjaone-patch-cycles.csv', ['policy', 'kind', 'schedule_from_name', 'usual_install_utc', 'devices', 'set_per_device',
+    `patched_since_${c.patch_tuesday}`, `patched_${c.previous}_cycle`, 'neither', 'last_install_utc'],
+  c.policies.map((p) => [p.name, p.kind, p.schedule || '', usualText(p.usual).replace(/^installs mostly /, ''),
+    p.members, p.overrides, p.this, p.last, p.neither, p.last_install ? new Date(p.last_install * 1000).toISOString() : '']));
+}
+
+/* ---------------------------------------------------------------- tabs
+
+   Each view is a tab so none sits below a long table:
+   missing patches always; NinjaOne's patch cycles on Endpoints and All;
+   ManageEngine's rings and deployments on Servers and All. A tab the scope
+   does not have is hidden, and the remembered tab falls back to the first. */
+
+const TABS = ['triage', 'cycles', 'rings', 'deploy'];
+const TILE = { triage: '#t-triage', cycles: '#t-cycles', rings: '#t-rings', deploy: '#t-deploy' };
+function tabsAvailable() {
+  const nj = filters.scope !== 'servers' && (!!cycles || !!cyclesMeta.problem || !!ninjaAt);
+  const me = filters.scope !== 'endpoints' && meLoaded;
+  return TABS.filter((t) => t === 'triage' || (t === 'cycles' ? nj : me));
+}
+function tabsChrome({ focus = false } = {}) {
+  const avail = tabsAvailable();
+  const tab = avail.includes(filters.tab) ? filters.tab : 'triage';
+  $('#srv-tabs').hidden = avail.length < 2;
+  $$('#srv-tabs [data-tab]').forEach((b) => {
+    const on = b.dataset.tab === tab;
+    b.hidden = !avail.includes(b.dataset.tab);
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+    if (on && focus) b.focus();
+  });
+  TABS.forEach((t) => { $(TILE[t]).hidden = t !== tab; });
+}
+function showTab(tab, opts) { view.set({ tab }); tabsChrome(opts); }
+
+/* --------------------------------------------------------------- load */
+
+function scopeChrome() {
+  $$('[data-scope]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scope === filters.scope)));
+  $('#refresh').hidden = filters.scope === 'servers';
+  $('#refresh-me').hidden = filters.scope === 'endpoints';
+  if (filters.scope === 'servers') freshBanner($('#fresh'), meAt, { source: 'ManageEngine server patch state' });
+  else if (filters.scope === 'endpoints') freshBanner($('#fresh'), ninjaAt, { source: 'NinjaOne patch state' });
+  else freshBanner($('#fresh'), [ninjaAt, meAt].filter(Boolean).sort()[0] || null, { source: 'NinjaOne and ManageEngine patch state' });
+}
+
+async function load() {
+  const [nj, me, meta, cyc] = await Promise.allSettled([
+    vmGet('/api/patches'), vmGet('/api/server-patches'), vmGet('/api/manageengine'), vmGet('/api/ninja-cycles'),
+  ]);
+  const ninja = nj.status === 'fulfilled' ? nj.value : {};
+  const server = me.status === 'fulfilled' ? me.value : {};
+  /* /api/patches still falls back to sample rows before the first refresh;
+     only NinjaOne's own rows are shown. */
+  patches = (ninja.patches || []).filter((p) => p.source === 'ninjaone').concat(server.patches || []);
+  ninjaAt = ninja.ninja_at || ninja.fetched_at || null;
+  meAt = server.fetched_at || null;
+  meLoaded = meta.status === 'fulfilled' && !!meta.value.fetched_at;
+  deployments = meLoaded ? meta.value.deployments || [] : [];
+  rings = meLoaded ? meta.value.rings || null : null;
+  cyclesMeta = cyc.status === 'fulfilled' ? cyc.value : {};
+  cycles = cyclesMeta.cycles || null;
+  if (nj.status === 'rejected' && me.status === 'rejected') throw nj.reason;
+  scopeChrome();
+  fillDepts();
+  render();
+  drawCycles();
+  drawRings();
+  drawDeployments();
+  tabsChrome();
+}
+
+/* The raising-to matrix decides who a server is raised with; the page works
+   without it (Cloud Ops / Workplace IT). */
+async function loadMatrix() {
+  try {
+    const r = await fetch('/api/raising', { headers: { 'X-Requested-With': 'fetch' } });
+    if (!r.ok) return;
+    matrix = (await r.json()).matrix || null;
+    areaCache.clear();
+    if (patches.length) render();
+  } catch (e) { /* keep the fallback owners */ }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  startClock();
+  vmReserve($('#fresh'));            // hold its space so nothing jumps on load
+  sortable($('#tbl'), sort, render);
+  view.apply({ q: '#q', age: '#age', sev: '#sevsel', dep: '#dep-st' });
+  $('#qclear').hidden = !filters.q;
+  $$('[data-f="st"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === filters.st)));
+  scopeChrome();
+  $('#q').addEventListener('input', (e) => {
+    view.set({ q: e.target.value.trim().toLowerCase() });
+    $('#qclear').hidden = !filters.q; showAll = false; render();
+  });
+  $('#qclear').addEventListener('click', () => {
+    $('#q').value = ''; view.set({ q: '' }); $('#qclear').hidden = true; render();
+  });
+  $$('[data-scope]').forEach((b) => b.addEventListener('click', () => {
+    if (filters.scope === b.dataset.scope) return;
+    view.set({ scope: b.dataset.scope, dept: '' }); showAll = false;
+    scopeChrome(); fillDepts(); render(); tabsChrome();
+  }));
+  // Arrow keys, Home and End move between the tabs this scope shows.
+  $$('#srv-tabs [data-tab]').forEach((b) => {
+    b.addEventListener('click', () => showTab(b.dataset.tab));
+    b.addEventListener('keydown', (e) => {
+      const shown = $$('#srv-tabs [data-tab]').filter((x) => !x.hidden);
+      const i = shown.indexOf(b);
+      const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      const go = k ? shown[(i + k + shown.length) % shown.length]
+        : e.key === 'Home' ? shown[0] : e.key === 'End' ? shown[shown.length - 1] : null;
+      if (go) { e.preventDefault(); showTab(go.dataset.tab, { focus: true }); }
+    });
+  });
+  $$('[data-cyc]').forEach((b) => b.addEventListener('click', () => showCycles(b.dataset.cyc, b.dataset.cyc === 'devices' ? filters.cycp : '')));
+  $('#cyc-pol-clear').addEventListener('click', () => showCycles('devices', ''));
+  $('#cyc-rows').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-policy]');
+    if (tr) showCycles('devices', tr.dataset.policy);
+  });
+  $('#cyc-rows').addEventListener('keydown', (e) => {
+    const tr = e.target.closest('tr[data-policy]');
+    if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); showCycles('devices', tr.dataset.policy); }
+  });
+  $('#cyc-csv').addEventListener('click', cyclesCSV);
+  $$('[data-by]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.by === filters.by)));
+  $$('[data-by]').forEach((b) => b.addEventListener('click', () => {
+    if (filters.by === b.dataset.by) return;
+    $$('[data-by]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    view.set({ by: b.dataset.by }); showAll = false; render();
+  }));
+  $('#prows').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-patch]');
+    if (tr) setQuery(tr.dataset.patch);
+  });
+  $('#prows').addEventListener('keydown', (e) => {
+    const tr = e.target.closest('tr[data-patch]');
+    if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setQuery(tr.dataset.patch); }
+  });
+  $('#rows').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-build]');
+    if (b) setQuery(`build-${b.dataset.build}`);
+  });
+  $$('[data-f="st"]').forEach((b) => b.addEventListener('click', () => {
+    $$('[data-f="st"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    view.set({ st: b.dataset.v }); showAll = false; render();
+  }));
+  $('#dept').addEventListener('change', (e) => { view.set({ dept: e.target.value }); showAll = false; render(); });
+  $('#sevsel').addEventListener('change', (e) => { view.set({ sev: e.target.value }); showAll = false; render(); });
+  $('#age').addEventListener('change', (e) => { view.set({ age: Number(e.target.value) }); showAll = false; render(); });
+  $('#dep-st').addEventListener('change', (e) => { view.set({ dep: e.target.value }); drawDeployments(); });
+  $('#csv').addEventListener('click', exportCSV);
+  $('#dep-csv').addEventListener('click', depCSV);
+  $('#ring-csv').addEventListener('click', ringCSV);
+  wireRefresh($('#refresh'), 'ninja', load);
+  wireRefresh($('#refresh-me'), 'manageengine', load);
+
+  load().catch((e) => vmFail($('#rows').closest('.vtwrap'), e));
+  loadMatrix();
+});
+</script>
+<script nonce="{{ csp_nonce }}">
+/* Change since the last snapshot where the history counts it the same way
+   (vm/trends.py on_ninja): outstanding (missed + failed), failed, awaiting
+   reboot. The history is NinjaOne's, so the arrows show on Endpoints only.
+   "To raise" is recorded by a different rule, so it gets no arrow. */
+const endpointsOnly = (fn) => (h) => (view.get('scope') === 'endpoints' ? fn(h) : null);
+nxKpiTrends({
+  'k-out': { then: endpointsOnly((h) => h.ninja && (h.ninja.missed || 0) + (h.ninja.failed || 0)), worseUp: true },
+  'k-failed': { then: endpointsOnly((h) => h.ninja && h.ninja.failed), worseUp: true },
+  'k-reboot': { then: endpointsOnly((h) => h.ninja && h.ninja.reboot), worseUp: true },
+});
+</script>
+{% endblock %}

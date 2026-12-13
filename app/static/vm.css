@@ -1,0 +1,623 @@
+/* Vulnerability management — additions to style.css, not a second design system.
+
+   Everything here either (a) names a concept the threat-intel side does not have
+   (patch severity, agent coverage, a KPI strip) or (b) makes a table of 1,400
+   rows readable, which the wall's tiles never needed to be.
+
+   Colour rules inherited from style.css and NOT relaxed:
+     - Every state chip carries a TEXT LABEL as well as a colour.
+     - --bad and --good stay reserved for state. Severity IS state, so Critical
+       uses --bad legitimately; the other severities get their own tokens below
+       rather than borrowing the indigo "unknown" family, which means something
+       specific on the wall and must keep meaning it here.
+*/
+
+:root {
+  /* Severity, ordered and distinguishable without colour (the label does that
+     work); hues chosen to sit on --surface #0F1716 at AA for body text size.
+
+     Critical needs two values, not one. Its chip paints the SAME hue at 14%
+     behind the label, which lifts the effective background toward the text and
+     drops the pair to 4.08:1 -- the only AA failure on the page, on the
+     severity people most need to read. The fill keeps the saturated red that
+     signals danger; the label uses a lighter tint of the same hue and measures
+     4.96:1 over the composited background. The other severities do not need
+     this because their fills are far enough from their text already. */
+  --sev-crit:#E0503F; --sev-crit-bg:rgba(224,80,63,.14);
+  --sev-crit-ink:#EC6552;
+  --sev-sev:#E08A3C;  --sev-sev-bg:rgba(224,138,60,.14);
+  --sev-mod:#C7B35E;  --sev-mod-bg:rgba(199,179,94,.13);
+  --sev-low:#7E8C8A;  --sev-low-bg:rgba(126,140,138,.14);
+  /* Series colours for VM charts. --viz is the house series colour; these two
+     extend it without touching the reserved state colours. */
+  --viz-2:#5C7FA8; --viz-3:#7E6FA8;
+}
+
+/* ---------------------------------------------------------------- KPI strip */
+/* One row of headline numbers above the working surface. Deliberately not
+   .tile: these are read at a glance, so they get the number at display size and
+   almost nothing else. */
+.kpis { display:grid; gap:12px; margin-bottom:14px;
+        grid-template-columns:repeat(auto-fit,minmax(168px,1fr)); }
+/* Padding trimmed to give the table under it a couple of rows. Three short
+   lines do not need 27px of vertical padding, and the figure still dominates. */
+.kpi { background:var(--surface); border:1px solid var(--rule); padding:9px 15px 10px;
+       display:flex; flex-direction:column; gap:2px; min-width:0; }
+.kpi .klab { font-family:var(--f-mono); font-size:9.5px; letter-spacing:.12em;
+             text-transform:uppercase; color:var(--ink-3); }
+.kpi .kfig { font-weight:700; font-size:clamp(1.5rem,2.6vw,2rem); line-height:1.05;
+             letter-spacing:-0.035em; font-variant-numeric:tabular-nums; }
+.kpi .kfig.alert { color:var(--bad); }
+.kpi .kfig.ok { color:var(--good); }
+/* Wraps to three lines, then clamps: one nowrap line hid "88 more
+   on its roster never scanned" on Coverage. vm.js copies the text into the
+   title, so a clamped note can still be read in full. */
+.kpi .knote { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3);
+              overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical;
+              -webkit-line-clamp:3; line-clamp:3; overflow-wrap:anywhere; }
+.kpi.clickable { cursor:pointer; }
+/* The Overview tiles are links (CSP: no onclick). Look like the tiles they were.
+   No `display` here: `a.kpi` outranks `.kpi`, and setting display:block on it
+   once overrode the tile's flex column and un-stacked label, figure and note. */
+a.kpi { color:inherit; text-decoration:none; }
+a.kpi:focus-visible { outline:2px solid var(--accent-dim); outline-offset:2px; }
+.kpi.clickable:hover { border-color:var(--accent-dim); }
+/* A KPI whose source has not loaded yet says so rather than showing a zero that
+   would read as "none" — a different and much better piece of news. */
+.kfig.pending { color:var(--ink-3); font-size:1.4rem; letter-spacing:0; }
+
+/* ---------------------------------------------------------------- toolbars */
+.vmbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:0 0 12px; }
+.vmbar .spacer { flex:1 1 auto; }
+/* The same drawn chevron as .vsel (Software's view picker). These five used the
+   browser's own arrow, so two dropdowns on the board looked like two different
+   controls -- more visibly once color-scheme went dark. */
+.vmsel { font-family:var(--f-mono); font-size:11px; letter-spacing:.05em;
+         background:var(--panel); border:1px solid var(--rule-2); color:var(--ink);
+         padding:6px 28px 6px 9px; border-radius:2px; cursor:pointer;
+         appearance:none;
+         background-image:linear-gradient(45deg, transparent 50%, var(--ink-3) 50%),
+                          linear-gradient(135deg, var(--ink-3) 50%, transparent 50%);
+         background-position:calc(100% - 15px) calc(50% - 1px), calc(100% - 10px) calc(50% - 1px);
+         background-size:5px 5px, 5px 5px; background-repeat:no-repeat; }
+.vmsel:hover { border-color:var(--accent-dim); }
+.vmsel:focus { outline:none; border-color:var(--accent-dim); }
+.vmsel:focus-visible { outline:2px solid var(--accent-dim); outline-offset:1px; }
+.vmsel option { background:var(--panel); color:var(--ink); }
+
+/* Checkbox filters ("Hide superseded", "Only with a known fix") change what the
+   numbers above mean, so they need a real hit area rather than the 13px box the
+   browser gives a bare checkbox. 32px matches the height of the .btn controls
+   beside them; the 44px mobile minimum would be out of scale on a dense desktop
+   board where every other control is ~30px, and this is a pointer-driven SOC
+   view, not a phone. The whole label is the target, not just the box. */
+.vmbar label, .tile-head label { min-height:32px; display:flex; align-items:center; gap:7px;
+               padding:0 8px 0 6px; border:1px solid transparent; border-radius:2px;
+               cursor:pointer; user-select:none; }
+.vmbar label:hover, .tile-head label:hover { border-color:var(--rule-2); background:var(--panel); }
+.vmbar label:focus-within, .tile-head label:focus-within { border-color:var(--accent-dim); }
+.vmbar label input[type="checkbox"], .tile-head label input[type="checkbox"] { width:15px; height:15px; margin:0; cursor:pointer; }
+
+/* The row-cap disclosure is the only way to reach the rest of the table, so it
+   gets a proper target too rather than the 22px a compact button would be. */
+.vmore .btn { min-height:30px; padding:6px 14px; }
+
+/* ------------------------------------------------- the software view picker */
+/* Six peer buttons read as six equal things, and they were not: three describe
+   software INSTALLED on the estate and three describe dependencies we COMPILE.
+   A grouped select says that in the widget itself, and the subtitle under the
+   heading says what the chosen view answers, so the page states its own subject
+   instead of leaving it to be inferred from a pressed button. */
+.vsel { font-family:var(--f-mono); font-size:11px; font-weight:500; letter-spacing:.06em;
+        padding:8px 30px 8px 12px; border-radius:2px; cursor:pointer; min-height:34px;
+        border:1px solid var(--rule-2); background:var(--panel); color:var(--ink);
+        appearance:none;
+        /* The chevron is drawn rather than an icon font: one less asset, and it
+           inherits the ink colour in both themes. */
+        background-image:linear-gradient(45deg, transparent 50%, var(--ink-3) 50%),
+                         linear-gradient(135deg, var(--ink-3) 50%, transparent 50%);
+        background-position:calc(100% - 16px) 15px, calc(100% - 11px) 15px;
+        background-size:5px 5px, 5px 5px;
+        background-repeat:no-repeat; }
+.vsel:hover { border-color:var(--accent-dim); color:var(--accent); }
+.vsel:focus-visible { outline:2px solid var(--accent-dim); outline-offset:1px; }
+.vsel optgroup { font-family:var(--f-ui); font-style:normal; font-weight:600;
+                 color:var(--ink-3); background:var(--surface); }
+.vsel option { font-family:var(--f-mono); color:var(--ink); background:var(--surface);
+               font-weight:400; }
+
+/* The heading block each view now carries: what this view is, then one line on
+   what question it answers and what it cannot. */
+.viewhead { margin:0 0 14px; }
+.viewhead h2 { margin:0 0 4px; }
+.viewsub { font-size:12.5px; color:var(--ink-3); line-height:1.55; margin:0; max-width:95ch; }
+.viewsub b { color:var(--ink-2); font-weight:600; }
+
+/* ------------------------------------------------------------- data tables */
+/* The wall's table.grid assumes a tile-sized list. These are working tables:
+   hundreds to thousands of rows, scrolled, scanned by eye down one column. */
+.vtwrap { overflow:auto; max-height:var(--vt-height,none); }
+table.vt { width:100%; border-collapse:collapse; }
+table.vt th { position:sticky; top:0; z-index:2; background:var(--surface);
+              font-family:var(--f-mono); font-size:9.5px; font-weight:600; letter-spacing:.12em;
+              text-transform:uppercase; color:var(--ink-3); text-align:left;
+              padding:9px 12px 9px 0; border-bottom:1px solid var(--rule-2); white-space:nowrap; }
+table.vt th:first-child, table.vt td:first-child { padding-left:2px; }
+table.vt th.sortable, th[data-sort] { cursor:pointer; user-select:none; }
+table.vt th.sortable:hover, th[data-sort]:hover { color:var(--ink); }
+/* Reached by Tab now (vm.js focusableHeaders), so focus has to show. */
+th.sortable:focus-visible, th[data-sort]:focus-visible { outline:2px solid var(--accent-dim);
+                                                        outline-offset:-2px; }
+/* The Software page's headers had no sign of which column sorts the table. */
+th[data-sort][aria-sort="descending"]::after { content:" ↓"; }
+th[data-sort][aria-sort="ascending"]::after { content:" ↑"; }
+table.vt th .sarrow { color:var(--accent); margin-left:4px; }
+table.vt td { padding:9px 12px 9px 0; border-bottom:1px solid var(--rule);
+              font-size:13px; vertical-align:middle; color:var(--ink-2); }
+table.vt tbody tr:last-child td { border-bottom:0; }
+/* .vsub on the CELL, not on a div inside it. Without this, `table.vt td` wins on
+   specificity and the cell keeps 13px body size while taking .vsub's mono face
+   and dim colour -- metadata that renders larger than the data beside it. */
+table.vt td.vsub { font-size:10px; }
+table.vt tbody tr.clickable { cursor:pointer; }
+table.vt tbody tr.clickable:hover { background:var(--panel); }
+table.vt tbody tr[aria-selected="true"] { background:var(--accent-bg); }
+table.vt td.num, table.vt th.num { text-align:right; font-family:var(--f-mono);
+                                   font-variant-numeric:tabular-nums; font-size:12px; white-space:nowrap; }
+.vhost { font-weight:600; color:var(--ink); }
+.vsub { font-family:var(--f-mono); font-size:10px; color:var(--ink-3); margin-top:2px;
+        overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:46ch; }
+
+/* A finding title is a sentence, not a host name, so it keeps a step over the
+   12px table body. It stops at 13px deliberately: at 14 these titles take a
+   third line and a screenful drops from 5.5 findings to 4.2. */
+.vrow .vhost { font-size:13px; line-height:1.35; }
+
+/* 46ch suits a host name with a short qualifier after it. The finding sub-line
+   carries product, CVE, asset count, install-location count and the known-fix
+   marker -- it needed 462px and was being given 290, so everything from the
+   counts rightwards was silently ellipsised away. It gets the cell instead. */
+.vrow .vsub { max-width:none; }
+.vmono { font-family:var(--f-mono); font-size:11.5px; color:var(--ink-3);
+         font-variant-numeric:tabular-nums; white-space:nowrap; }
+/* Same voice as .vmono, but it WRAPS. .vmono is nowrap on purpose -- it is for
+   short cell values that must not break mid-number -- so using it for a sentence
+   made an explanatory line 645px wide inside a 537px tile and pushed the whole
+   page into a horizontal scroll. Prose gets this instead. */
+.vmeta { font-family:var(--f-mono); font-size:11.5px; color:var(--ink-3);
+         line-height:1.55; }
+
+/* ------------------------------------------------------------ severity chips */
+.sev { font-family:var(--f-mono); font-size:10px; font-weight:600; letter-spacing:.06em;
+       text-transform:uppercase; padding:2px 7px; border-radius:2px; white-space:nowrap; }
+.sev-crit{background:var(--sev-crit-bg);color:var(--sev-crit-ink)}
+.sev-sev {background:var(--sev-sev-bg); color:var(--sev-sev)}
+.sev-mod {background:var(--sev-mod-bg); color:var(--sev-mod)}
+.sev-low {background:var(--sev-low-bg); color:var(--sev-low)}
+
+/* Counts as one cell: critical / severe / total, in severity colour, so the
+   shape of a host's exposure reads without parsing three separate numbers. */
+.cnt { font-family:var(--f-mono); font-size:12px; font-variant-numeric:tabular-nums;
+       white-space:nowrap; }
+.cnt b { font-weight:600; }
+.cnt .c1{color:var(--sev-crit)} .cnt .c2{color:var(--sev-sev)} .cnt .c3{color:var(--ink-3)}
+.cnt .sep { color:var(--rule-2); margin:0 3px; }
+
+/* Risk as a bar behind the number: 1,400 risk scores are only meaningful
+   relative to each other, and a column of bare integers hides that entirely. */
+.riskcell { display:flex; align-items:center; gap:8px; justify-content:flex-end; }
+.risktrack { width:56px; height:6px; background:var(--panel-2); border-radius:2px; overflow:hidden; flex:none; }
+/* display:block -- it is a <span>, and an inline span ignores width and height,
+   so without it every risk bar on Exposure draws as an empty track. */
+.riskfill { display:block; height:100%; background:var(--viz); border-radius:2px; }
+.riskfill.hot { background:var(--sev-crit); }
+
+/* ------------------------------------------------------------------ states */
+.stale { color:var(--bad); }
+.vflag { font-family:var(--f-mono); font-size:10px; letter-spacing:.06em; text-transform:uppercase;
+         padding:1px 6px; border-radius:2px; background:var(--panel-2); color:var(--ink-3); }
+.vflag.warn { background:rgba(224,80,63,.13); color:#F08978; }
+.vflag.good { background:rgba(44,154,105,.14); color:#4FB98A; }
+.vflag.acc  { background:var(--accent-bg); color:var(--accent); }
+/* A host's Rapid7 asset groups, beside its IP on Exposure. */
+/* width:0 + min-width:100%: fills the cell but never widens the column. */
+.agline { display:flex; align-items:center; gap:6px; width:0; min-width:100%; max-width:none; white-space:nowrap; }
+.agline > span { flex:none; }
+.agchips { display:flex; flex-wrap:nowrap; gap:4px; min-width:0; overflow:hidden; }
+.agline .vflag, .look-next .agline .vflag { font-size:10.5px; line-height:13px; padding-top:0; padding-bottom:0; }
+.agchips .vflag { flex:0 1 auto; min-width:0; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.agchips .agmore { flex:none; }
+/* In the drawer: every group, wrapped. */
+.agchips-all { flex-wrap:wrap; overflow:visible; margin-top:0; }
+.agchips-all .vflag { max-width:100%; }
+
+/* Empty and failed states use the shared .emptystate / .failstate classes from
+   style.css (with .panel for the roomy form) -- see there. Keeping a separate
+   .vempty here meant the two halves of one dashboard described "nothing to
+   show" differently, and let failures render in the empty-state grey. */
+
+/* A source that has never been fetched is not the same as a source with nothing
+   to report, and the board must not let those two look alike. */
+.vnote { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); letter-spacing:.04em;
+         padding:8px 11px; background:var(--panel); border-left:2px solid var(--rule-2);
+         margin-bottom:12px; line-height:1.6; }
+.vnote.warn { border-left-color:var(--bad); color:var(--ink-2); }
+.vnote b { color:var(--ink-2); }
+
+/* ---------------------------------------------------------- drawer add-ons */
+.vulnrow { padding:9px 0; border-bottom:1px solid var(--rule); }
+.vulnrow:last-child { border-bottom:0; }
+.vr-top { display:flex; align-items:baseline; gap:9px; justify-content:space-between; }
+.vr-title { font-size:13px; color:var(--ink); font-weight:500; }
+.vr-meta { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); margin-top:3px; }
+.vr-fix { font-size:12px; color:var(--ink-2); margin-top:6px; padding:6px 9px;
+          background:var(--panel); border-left:2px solid var(--accent-dim); line-height:1.5; }
+.vr-fix .fl { font-family:var(--f-mono); font-size:9.5px; letter-spacing:.1em;
+              text-transform:uppercase; color:var(--ink-3); display:block; margin-bottom:3px; }
+
+/* Install paths — where the vulnerable thing actually is on this machine.
+   Monospace and selectable: these get pasted into a ticket or a shell. Each
+   install is its own line because "fix the one in Program Files" and "fix the
+   one in centre_stage\lib" are two separate pieces of work. */
+.vr-paths { margin-top:6px; padding:6px 9px; background:var(--panel);
+            border-left:2px solid var(--unk-2); }
+.vr-paths .fl { font-family:var(--f-mono); font-size:9.5px; letter-spacing:.1em;
+                text-transform:uppercase; color:var(--ink-3); display:block; margin-bottom:4px; }
+.vpath { display:block; font-family:var(--f-mono); font-size:11.5px; color:var(--ink);
+         word-break:break-all; line-height:1.6; user-select:all; }
+.vpath + .vpath { margin-top:3px; }
+.vpath-more { display:block; font-family:var(--f-mono); font-size:10px; color:var(--ink-3);
+             margin-top:4px; line-height:1.5; }
+.vr-nopath { margin-top:6px; font-family:var(--f-mono); font-size:10.5px;
+             color:var(--ink-3); line-height:1.5; }
+
+/* ---------------------------------------------------------------- pagination */
+.vmore { display:flex; align-items:center; justify-content:center; gap:12px; padding:12px 0 2px;
+         font-family:var(--f-mono); font-size:10.5px; letter-spacing:.06em; color:var(--ink-3); }
+
+/* -------------------------------------------------------------- report grid */
+.repgrid { display:grid; gap:14px; grid-template-columns:1fr; }
+@media (min-width:1040px) { .repgrid { grid-template-columns:1fr 1fr; } }
+.repfull { grid-column:1/-1; }
+.seclist { display:flex; flex-direction:column; gap:7px; margin:2px 0 4px; }
+.seclist label { display:flex; align-items:center; gap:9px; font-size:13px; color:var(--ink-2);
+                 cursor:pointer; }
+.seclist input { accent-color:var(--accent); }
+
+/* Placeholder lines for the executive summary while it loads. They occupy the
+   exact height the real bullets will, so the KPI strip below does not move. */
+.sumskel { list-style:none; margin-left:-18px; }
+.sumskel::before { content:''; display:inline-block; width:min(46ch,88%); height:.72em;
+                   background:var(--panel-2); border-radius:2px; vertical-align:-1px; }
+.sumskel:nth-child(2)::before { width:min(40ch,78%); }
+.sumskel:nth-child(4)::before { width:min(50ch,92%); }
+.sumskel:nth-child(5)::before { width:min(38ch,72%); }
+
+/* ------------------------------------------------------------------ toasts */
+.vtoasts { position:fixed; right:18px; bottom:18px; z-index:95; display:flex;
+           flex-direction:column; gap:8px; max-width:min(360px,86vw); }
+.vtoast { background:var(--panel-2); border:1px solid var(--rule-2); border-left:2px solid var(--accent-dim);
+          padding:9px 12px; font-size:12.5px; color:var(--ink-2); box-shadow:0 8px 24px rgba(0,0,0,.4); }
+.vtoast b { display:block; color:var(--ink); font-size:12px; margin-bottom:2px; }
+.vtoast.err { border-left-color:var(--bad); }
+.vtoast.ok { border-left-color:var(--good); }
+
+
+/* --- Sweeps: expandable findings ------------------------------------------
+   A finding's install paths used to sit open underneath it, which made a
+   6,000-row table unreadable and still could not say WHICH host had which copy.
+   The paths move into a per-finding panel instead, and the row carries only the
+   counts that tell you whether opening it is worth it. */
+
+.vrow > td { cursor:pointer; }
+.vrow.open > td { background:var(--accent-bg); }
+.vrow:hover > td { background:var(--rule-2); }
+
+/* 24px column: WCAG 2.5.8 asks for a 24x24 target and the caret was 18. The
+   row is 109px tall, so the space was there for the asking. */
+.vfind { display:grid; grid-template-columns:24px 1fr; gap:0 8px; align-items:start; }
+
+/* A real button: the row is clickable for convenience, but the expander is what
+   keyboard and screen-reader users operate, so it carries the aria-expanded. */
+.vcaret { background:none; border:0; padding:0; margin:0; cursor:pointer; line-height:1;
+          color:var(--ink-3); font-size:11px; transition:transform .12s ease, color .12s ease;
+          display:flex; align-items:center; justify-content:center;
+          width:24px; height:24px; margin-left:-3px; }
+.vcaret:hover { color:var(--accent); }
+.vcaret[aria-expanded="true"] { transform:rotate(90deg); color:var(--accent); }
+.vcaret:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:2px; }
+@media (prefers-reduced-motion:reduce) { .vcaret { transition:none; } }
+
+/* The counts that replace the inline path dump -- enough to decide whether to
+   open the panel, in the space of half a line. */
+.vcount { font-family:var(--f-mono); font-size:10px; letter-spacing:.06em; text-transform:uppercase;
+          color:var(--ink-3); }
+.vcount b { color:var(--ink-2); font-weight:600; }
+.vcount .sep { opacity:.4; margin:0 5px; }
+.vcount .none { opacity:.65; font-style:italic; text-transform:none; letter-spacing:0; }
+
+/* --- the expanded panel --- */
+.vdetail > td { background:var(--plane); border-top:0; padding:0 0 12px 26px; cursor:default; }
+.vpanel { border-left:2px solid var(--accent-dim); padding:10px 0 2px 12px; }
+.vpanel-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+.vpanel-bar .btn { min-height:24px; padding:3px 9px; font-size:10px; }
+.vpanel-note { font-size:11.5px; color:var(--ink-3); line-height:1.5; }
+.vpanel-note b { color:var(--ink-2); }
+
+/* Scales with the screen rather than a flat 290px: the panel opens INSIDE the
+   findings table, so every pixel it takes is a finding you can no longer see.
+   The floor keeps it usable on a laptop; the ceiling stops a tall display
+   turning one open finding into the whole page. */
+.vasset-scroll { max-height:clamp(180px, 22vh, 320px); overflow-y:auto; overflow-x:auto;
+                 border:1px solid var(--rule-2); border-radius:2px; }
+table.va { width:100%; border-collapse:collapse; font-size:12px; }
+table.va th { position:sticky; top:0; z-index:1; background:var(--surface); text-align:left;
+              font-family:var(--f-mono); font-size:9.5px; letter-spacing:.09em; text-transform:uppercase;
+              color:var(--ink-3); font-weight:500; padding:6px 10px; border-bottom:1px solid var(--rule); }
+table.va td { padding:5px 10px; border-bottom:1px solid var(--rule-2); vertical-align:top; }
+table.va tr:last-child td { border-bottom:0; }
+table.va tr:hover td { background:var(--rule-2); }
+.va-host { font-family:var(--f-mono); font-size:11.5px; color:var(--ink); white-space:nowrap; }
+/* Paths are the reason this panel exists, so they get the room and wrap rather
+   than truncate -- a path you cannot read whole is a path you cannot act on. */
+.va-path { font-family:var(--f-mono); font-size:11px; color:var(--ink-2); word-break:break-all;
+           line-height:1.45; }
+.va-nopath { color:var(--ink-3); font-style:italic; font-size:11px; }
+.va-age { font-family:var(--f-mono); font-size:11px; color:var(--ink-3); white-space:nowrap; text-align:right; }
+.va-age.stale { color:var(--bad); }
+.va-n { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); white-space:nowrap; text-align:right; }
+
+.vasset-filter { flex:1; min-width:140px; max-width:260px; }
+.vasset-filter input { width:100%; background:var(--plane); border:1px solid var(--rule);
+                       border-radius:2px; color:var(--ink); font-family:var(--f-mono); font-size:11px;
+                       padding:4px 8px; min-height:24px; }
+.vasset-filter input:focus { outline:none; border-color:var(--accent-dim); }
+
+/* A panel's view toggle ("By asset" / "Distinct locations", the fix tabs) has to
+   show which one is on. The pressed style lived on .vmbar only, so inside a
+   panel both buttons looked the same. */
+.vpanel-bar .btn[aria-pressed="true"] { background:var(--accent-bg); border-color:var(--accent-dim);
+                                        color:var(--accent); }
+
+/* --- Sweeps: the Solutions view -------------------------------------------
+   The same table, one row per fix. A row is the title, one quiet line of
+   metadata and four counts; how to apply it and the lists wait in the panel. */
+
+/* Rapid7's titles run to 900 characters ("One of these, depending on the
+   installed version: A; B; C ..."), and one took six lines. Two keep every row
+   scannable; the whole title is on hover and spelled out in the panel. */
+.vgrow .vfind > div { min-width:0; }
+.vfix-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+              line-clamp:2; overflow:hidden; }
+.vfix-title .vlead { font-weight:400; color:var(--ink-3); }
+
+/* The kind chip opens the sub-line, so it sits in the same place on every row. */
+.vgrow .vsub { margin-top:4px; }
+.vgrow .vsub .vflag { margin-right:4px; }
+.vgrow .vsub b { color:var(--ink-2); font-weight:600; }
+.vgrow .vsub .sep { opacity:.4; margin:0 6px; }
+
+/* A zero steps back (still AA on --surface); an exploited count is the news and
+   takes the same red as the tile above it. */
+table.vt td.num.zero { color:var(--ink-3); }
+table.vt td.num.hot { color:var(--sev-crit-ink); font-weight:600; }
+.vfloor { color:var(--ink-3); margin-right:3px; }
+
+/* A new filter's answer takes a second. The old rows stay, dimmed, instead of
+   the table collapsing to "Loading..." and back on every click. The delay keeps
+   a fast answer from flickering. */
+table.vt[aria-busy="true"] tbody { opacity:.45; pointer-events:none; transition:opacity .15s ease .12s; }
+.kpis.busy .kfig { opacity:.45; transition:opacity .15s ease .12s; }
+@media (prefers-reduced-motion:reduce) {
+  table.vt[aria-busy="true"] tbody, .kpis.busy .kfig { transition:none; }
+}
+
+/* --- the fix's panel --- */
+.vgpanel .spacer { flex:1; }
+/* The box spans the panel like the list under it; the text keeps a readable measure. */
+.vgpanel .vr-fix { margin:0 0 10px; }
+.vgpanel .vr-fix > * { max-width:120ch; }
+.vgpanel .vr-fix > div + div, .vgpanel .vr-fix > div + ul { margin-top:4px; }
+.vgpanel .vr-fix b { color:var(--ink); font-weight:600; }
+/* The vendor link can be one long unbroken string. */
+.vfix-steps .src { white-space:normal; overflow-wrap:anywhere; }
+.vfix-opts { margin:4px 0 2px; padding-left:18px; }
+.vfix-opts li { margin:2px 0; }
+.vfix-opts li::marker { color:var(--ink-3); }
+.vgpanel .vpanel-note { margin:0 0 6px; }
+
+/* Host names and CVE ids are short, so they flow into columns rather than one
+   per full-width row. */
+.vgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(176px, 1fr));
+         gap:0 16px; padding:6px 10px; }
+.vgrid-cve { grid-template-columns:repeat(auto-fill, minmax(138px, 1fr)); }
+.vgrid-pk { grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); }
+.vgrid > span, .vgrid > a { font-family:var(--f-mono); font-size:11.5px; color:var(--ink); padding:3px 0;
+                line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.vgrid-cve > a { color:var(--accent); text-decoration:none; justify-self:start; }
+.vgrid-cve > a:hover { text-decoration:underline; }
+.vgrid-cve > a:focus-visible { outline:2px solid var(--accent-dim); outline-offset:2px; }
+.vgrid-none { padding:8px 10px; color:var(--ink-3); font-style:italic; font-size:11px; }
+
+/* The footnotes under the table: one fact per line. */
+.vgnote { margin:10px 0 0; }
+.vgnote > div + div { margin-top:2px; }
+
+
+/* --- "About this page" ----------------------------------------------------
+   Every vuln-management page opened with three or four lines explaining what it
+   is. Useful once, then permanent furniture on top of the thing you came to
+   read -- and on a laptop it cost about a fifth of the table. The prose stays in
+   the markup (it is real content, and it is there without JavaScript); the
+   helper in vm.js folds it into this button and shows it on demand. */
+
+.infobtn { display:inline-flex; align-items:center; justify-content:center; gap:5px;
+           background:transparent; border:1px solid var(--rule); border-radius:2px;
+           color:var(--ink-3); cursor:pointer; font-family:var(--f-mono); font-size:10px;
+           letter-spacing:.08em; text-transform:uppercase; padding:0 9px;
+           /* Matches the .btn controls it sits beside, so the bar keeps one rhythm. */
+           min-height:26px; transition:color .12s ease, border-color .12s ease; }
+.infobtn:hover, .infobtn[aria-expanded="true"] { color:var(--accent); border-color:var(--accent-dim); }
+.infobtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.infobtn .i { display:inline-flex; align-items:center; justify-content:center;
+              width:13px; height:13px; border:1px solid currentColor; border-radius:50%;
+              font-size:9px; font-style:italic; font-weight:700; line-height:1; padding-bottom:1px; }
+@media (prefers-reduced-motion:reduce) { .infobtn { transition:none; } }
+
+.infowrap { position:relative; display:inline-flex; }
+
+/* Anchored to the button, not the page, so it cannot drift away from what it
+   explains. Clamped to the viewport by the helper when it would run off-screen. */
+.infopop { position:absolute; top:calc(100% + 7px); left:0; z-index:60; width:max-content;
+           max-width:min(620px, calc(100vw - 32px));
+           background:var(--surface); border:1px solid var(--rule);
+           border-left:2px solid var(--accent-dim); border-radius:2px;
+           box-shadow:0 10px 28px rgba(0,0,0,.45);
+           padding:11px 14px; font-family:var(--f-mono); font-size:10.5px; line-height:1.65;
+           letter-spacing:.04em; color:var(--ink-3); white-space:normal; }
+.infopop b { color:var(--ink-2); }
+.infopop[hidden] { display:none; }
+.infopop.right { left:auto; right:0; }
+
+/* The hint is for people who got here with the keyboard; a mouse user has
+   already dismissed it by moving away. */
+.infopop .ikey { display:block; margin-top:8px; padding-top:7px; border-top:1px solid var(--rule-2);
+                 font-size:9.5px; color:var(--ink-3); opacity:.75; text-transform:uppercase;
+                 letter-spacing:.09em; }
+
+/* The freshness signal that stays visible on the button when the banner folds
+   into the panel. Colour is never the only carrier -- the age is spelled out
+   beside the dot, and the full sentence is one hover away. */
+.infobtn .istat { display:inline-flex; align-items:center; gap:5px; margin-left:7px;
+                  padding-left:8px; border-left:1px solid var(--rule); }
+.infobtn .istat[hidden] { display:none; }
+.idot { width:6px; height:6px; border-radius:50%; background:var(--ink-3); flex:0 0 auto; }
+.idot.ok { background:var(--good); }
+.idot.warn, .idot.bad { background:var(--bad); }
+.iage { font-size:9.5px; letter-spacing:.06em; color:var(--ink-3); }
+.infobtn:hover .iage, .infobtn[aria-expanded="true"] .iage { color:var(--accent); }
+
+.infopop .ifresh { margin:-2px 0 9px; padding-bottom:8px; border-bottom:1px solid var(--rule-2);
+                   color:var(--ink-3); }
+.infopop .ifresh[hidden] { display:none; }
+.infopop .ifresh.warn, .infopop .ifresh.bad { color:var(--bad); }
+.infopop .ifresh.warn b, .infopop .ifresh.bad b { color:var(--bad); }
+
+/* "known fix" on a row is a yes/no fact, so it gets a word and no colour --
+   the row's one colour accent is already spent on severity. */
+.vhasfix { color:var(--ink-2); }
+
+/* ------------------------------------------------- software register (page)
+   The verdict chip reuses .vflag rather than inventing a parallel chip: the
+   board already has one small-label component and a second would drift from it.
+   Only the two states .vflag lacked are added.
+
+   Amber for questionable, red for unwanted. Deliberately NOT the same red for
+   both: "someone should look at this" and "this should not be here" are
+   different instructions, and a reader scanning a column of red cannot tell
+   which of the two they are being given. */
+.vflag.q    { background:var(--sev-mod-bg); color:var(--sev-mod); }
+/* A malicious package is not a severity, so it does not reuse .sev-crit: the
+   point is that it is a different KIND of finding from everything beside it,
+   not a worse grade of the same one. Solid rather than tinted for that reason -
+   it is the only chip on these pages that fills.
+   NOT var(--sev-crit). White on #E0503F measures 3.90:1, and this chip is 10px
+   uppercase, which needs 4.5:1 rather than the large-text 3:1. #C7402F is the
+   same hue two steps darker and measures 5.00:1. The row tint below still uses
+   the variable, because that is a background behind normal body text. */
+.vflag.mal  { background:#C7402F; color:#fff; font-weight:600; }
+/* A package-level match is not the same claim as a version match, so it does
+   not get the filled chip. Outlined: present and worth reading, not an
+   assertion that malicious code is executing. */
+.vflag.maybe { background:transparent; color:var(--sev-sev);
+               box-shadow:inset 0 0 0 1px var(--sev-sev); font-weight:600; }
+/* The row tint follows the claim too -- a lead does not light up like a hit. */
+.pkgadv tr.maybrow > td { background:var(--sev-sev-bg); }
+.pkgadv tr.maybrow > td:first-child { box-shadow:inset 2px 0 0 var(--sev-sev); }
+.vflag.mute { background:transparent; color:var(--ink-3); padding-left:0; }
+
+/* One verdict scope per line. .vpanel-bar already lays out a row of controls in
+   the drawer, so this only adds the vertical rhythm between the three scopes
+   and keeps the scope label from collapsing when the row wraps. */
+.swverdict { display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+             margin-bottom:6px; }
+.swverdict .btn { min-height:24px; padding:3px 9px; font-size:10px;
+                  text-transform:lowercase; }
+.swverdict .tglabel { flex:0 0 auto; }
+
+/* The reason field. It is the part of this panel that actually carries the
+   institutional memory -- "Chrome is here because NiFi needs it" is worth more
+   six months from now than the verdict beside it -- so it gets the full width
+   of the panel rather than the stub of a box it first had. */
+.swreason { flex:1 1 320px; min-width:0; background:var(--panel);
+            border:1px solid var(--rule-2); border-radius:2px;
+            color:var(--ink); font-family:var(--f-mono); font-size:11px;
+            padding:5px 8px; }
+.swreason::placeholder { color:var(--ink-3); }
+.swreason:focus { outline:none; border-color:var(--accent-dim); }
+
+.vpanel-actions { display:flex; gap:8px; align-items:center; margin:10px 0 2px; }
+.swassets:not(:empty) { margin-top:8px; }
+
+/* ------------------------------------------------- packages lookup (Software)
+   The limitation banner. It sits ABOVE the search box on purpose: a reader who
+   searches first and reads the caveat afterwards has already decided what a
+   clean result means, and on this page a clean result is the one that needs the
+   caveat most. */
+.pkgnote { border-left:2px solid var(--sev-mod); background:var(--panel);
+           padding:9px 12px; margin:0 0 10px; font-size:12px; line-height:1.55;
+           color:var(--ink-2); }
+.pkgnote b { color:var(--ink); }
+.pkgnote .vmono, .pkgnote .vmeta { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); }
+
+/* Multi-line, because a compromised maintainer publishes a batch and the useful
+   question is "do we run any of these twenty", not one name at a time. */
+#pkgq { flex:1 1 420px; min-width:0; min-height:62px; resize:vertical;
+        background:var(--panel); border:1px solid var(--rule-2); border-radius:2px;
+        color:var(--ink); font-family:var(--f-mono); font-size:11.5px;
+        padding:7px 9px; line-height:1.5; }
+#pkgq::placeholder { color:var(--ink-3); }
+#pkgq:focus { outline:none; border-color:var(--accent-dim); }
+
+.pkgblock { border-top:1px solid var(--rule); padding:12px 0 4px; }
+.pkgblock:first-child { border-top:0; }
+.pkghead { display:flex; align-items:center; gap:9px; flex-wrap:wrap; margin-bottom:7px; }
+.pkghead b { font-size:13px; color:var(--ink); font-family:var(--f-mono); }
+.pkghead .vmono, .pkghead .vmeta { font-family:var(--f-mono); font-size:10.5px; color:var(--ink-3); }
+
+/* The results table. Much taller than .vasset-scroll's clamp(180px,22vh,320px),
+   which was sized for a drawer showing a handful of hosts: a package lookup
+   routinely returns hundreds of rows (lodash: 241 across 26 projects) and that
+   height showed four of them at a time.
+   Viewport-relative so it uses a tall monitor without overflowing a laptop. */
+.pkg-scroll { max-height:clamp(320px, 56vh, 760px); overflow:auto;
+              border:1px solid var(--rule); border-radius:2px; }
+.pkg-scroll table.vt { margin:0; }
+/* The header has to stay put when a few hundred rows scroll under it. */
+.pkg-scroll thead th { position:sticky; top:0; z-index:1;
+                       background:var(--surface); }
+
+/* The automated advisory strip. Accent-edged rather than amber: it is a lead to
+   read, not a finding -- version is not compared, so a row here means "named",
+   never "affected". Colouring it like an alert would overstate what it knows. */
+.pkgadv { border-left:2px solid var(--accent-dim); padding:9px 0 4px 12px;
+          margin:0 0 12px; }
+.pkgadv .pkghead { margin-bottom:7px; }
+.pkgadv-quiet { color:var(--ink-3); font-size:12px; line-height:1.55; }
+.pkgadv-quiet b { color:var(--ink-2); display:block; margin-bottom:3px; }
+.pkgadv a { color:var(--accent); text-decoration:none; }
+.pkgadv a:hover { text-decoration:underline; }
+/* Package names WRAP. They were a nowrap .vmono in a fixed 210px column, so
+   "com.fasterxml.jackson.core:jackson-core" ran over the title beside it, and
+   the We pull column cut them to "com.fasterxml.jacks...". */
+.advtbl td { vertical-align:top; }
+.advtbl .advname { font-family:var(--f-mono); font-size:11.5px; color:var(--ink-2);
+                   overflow-wrap:anywhere; line-height:1.45; }
+.advtbl .vsub { white-space:normal; max-width:none; overflow-wrap:anywhere; }
+.advtbl .advvers { margin-top:4px; }
+.advtbl .dim { color:var(--ink-3); }
+/* The chip alone is a 10px label in a 60-row table. The row tint is what makes
+   a malicious package findable without reading, and the left border survives
+   both themes and a greyscale print. */
+.pkgadv tr.malrow > td { background:var(--sev-crit-bg); }
+.pkgadv tr.malrow > td:first-child { box-shadow:inset 2px 0 0 var(--sev-crit); }

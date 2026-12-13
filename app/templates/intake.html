@@ -1,0 +1,335 @@
+{% extends "base.html" %}
+{% from "_look.html" import kev_banner, range_select, expand_tool %}
+{% block title %}Intake{% endblock %}
+
+{% block content %}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Intake</h1></div>
+    <p class="nx-sub">Everything collected, which lane saw it, and what each gate kept or dropped</p>
+  </div>
+  <div class="nx-actions">
+    {{ range_select("Published") }}
+  </div>
+</header>
+
+{# The time buttons, kept as the page's own control but shown as the
+   "Published" dropdown in the header (look.js nxRangeSelect). #}
+<div class="filters" data-nx-range hidden>
+  <span class="flabel">Published</span>
+      <button aria-pressed="false" data-since="today">Today</button>
+      <button aria-pressed="false" data-since="3d">3 days</button>
+      <button aria-pressed="true" data-since="7d">7 days</button>
+      <button aria-pressed="false" data-since="30d">30 days</button>
+      <button aria-pressed="false" data-since="90d">90 days</button>
+      <button aria-pressed="false" data-since="6m">6 months</button>
+      <button aria-pressed="false" data-since="9m">9 months</button>
+      <button aria-pressed="false" data-since="1y">1 year</button>
+      <button aria-pressed="false" data-since="all">All time</button>
+</div>
+
+<div class="cols wide">
+  <div class="side">
+
+    <section class="tile" data-nx-auto>
+      <div class="tile-head"><h2>Collection lanes</h2><span class="tile-note">Each lane has its own gate</span>{{ expand_tool() }}</div>
+      <div class="tablewrap">
+        <table class="grid wide">
+          <thead><tr>
+            <th>Lane</th><th>Sources</th><th>Seen</th><th>Actioned</th>
+            <th>Filed</th><th title="This lane's gate dropped it. Another lane may still have kept the item, so this can be more than the list below">Dropped here</th><th>Gate</th>
+          </tr></thead>
+          <tbody id="lanebody"></tbody>
+        </table>
+      </div>
+      <p class="herosub" style="margin:14px 0 0;font-size:12.5px">
+        One gate for everything is what loses a breach story. <span id="nodropcount">Four</span> of
+        these <span id="lanecount">six</span> lanes
+        <b>cannot drop anything</b> — and an item is seen by every lane that applies to it,
+        not only the one its source belongs to. It is dropped overall only when all of them dropped it.
+      </p>
+    </section>
+
+    <section class="tile" data-nx-auto>
+      <div class="tile-head">
+        <h2>Dropped — with reasons</h2>
+        <span class="tile-note" id="dropnote">—</span>
+      {{ expand_tool() }}</div>
+      <p class="herosub" id="dropbylane" style="margin:0 0 10px;font-size:12px"></p>
+      <div class="dropped" id="droppedlist"><div class="loading">Loading…</div></div>
+    </section>
+
+  </div>
+
+  <div class="side">
+    <section class="tile" data-nx-auto>
+      <div class="tile-head"><h2>Advisory feeds vs estate</h2><span class="tile-note">The RHEL-shaped gap</span>{{ expand_tool() }}</div>
+      <div class="tablewrap">
+        <table class="grid">
+          <thead><tr><th>Vendor in estate</th><th>Footprint</th><th>Advisory feed</th></tr></thead>
+          <tbody id="srcbody"></tbody>
+        </table>
+      </div>
+      <p class="herosub" style="margin:14px 0 0;font-size:12.5px">
+        Rebuilt from the inventory on every run, not from a hand-written list. A vendor
+        appearing here with <b>no feed</b> is a guaranteed future miss.
+      </p>
+    </section>
+
+    <section class="tile" data-nx-auto>
+      <div class="tile-head">
+        <h2>Products we run that nothing matches</h2>
+        <span class="tile-note" id="pcnote">—</span>
+      {{ expand_tool() }}</div>
+      <div class="tablewrap">
+        <table class="grid">
+          <thead><tr><th>Product</th><th>Hosts</th><th>Why</th></tr></thead>
+          <tbody id="pcbody"><tr><td colspan="3" class="loading">Loading…</td></tr></tbody>
+        </table>
+      </div>
+      <p class="herosub" style="margin:14px 0 0;font-size:12.5px">
+        These are <b>unexamined, not clear</b>. A product nothing matches looks identical
+        to a product with no vulnerabilities — the same mistake as reading "not detected"
+        as "safe", one level down. Most rows here mean <b>no CVE for that product was
+        published or modified inside the collection window</b>, not that the matching
+        failed: cross-checked against Rapid7's own results, the join measured 99.4% accurate.
+      </p>
+    </section>
+
+    <section class="tile" data-nx-auto>
+      <div class="tile-head">
+        <h2>Rapid7 cross-check</h2>
+        <span class="tile-note" id="reconnote">&mdash;</span>
+      {{ expand_tool() }}</div>
+      <div id="reconbody"><div class="loading">Loading&hellip;</div></div>
+    </section>
+
+    {# Design note, folded: read once, so it no
+       longer takes a tile beside the ones an analyst works from. #}
+    <details class="fnote" style="margin:0">
+      <summary>How this page works</summary>
+      <p class="herosub" style="font-size:13px">
+        The previous pipeline deleted anything without a CVE and an asset match. A major breach
+        with neither was dropped and nobody could see that it had been.
+      </p>
+      <p class="herosub" style="font-size:13px;margin:0">
+        Every row on the left is still in the database, still readable, and reinstatable in one
+        click. <b>Reinstate</b> moves an item to <b>filed</b> and keeps the original gate decision
+        in the record — the correction does not erase the mistake.
+      </p>
+    </details>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+let SINCE = '7d';   // Today read as a table of zeros on a no-refresh day
+
+async function load() {
+  let d;
+  try { d = await api('/api/intake?since=' + encodeURIComponent(SINCE)); }
+  catch (err) { failTile($('#droppedlist'), err); return; }
+
+  $('#lanebody').innerHTML = d.lanes.map(l => `
+    <tr title="${esc(l.description)}">
+      <td class="vname">${esc(l.label)}</td>
+      <td class="vmono">${esc(l.sources)}</td>
+      <td class="vmono">${num(l.incoming)}</td>
+      <td class="vmono"${l.actioned ? ' style="color:#F08978"' : ''}>${num(l.actioned)}</td>
+      <td class="vmono">${num(l.filed)}</td>
+      <td class="vmono">${num(l.dropped || 0)}</td>
+      <td><span class="chip ${l.may_drop ? 'c-plain' : 'c-good'}">${esc(l.gate_label)}${l.may_drop ? '' : ' · never drops'}</span></td>
+    </tr>`).join('');
+
+  // The sentence under the table states both counts. They are read off the lane
+  // data rather than typed into the copy: it said "four of these six" until a
+  // seventh lane was added, and nothing failed to say otherwise.
+  const LANEWORD = ['zero', 'one', 'two', 'three', 'four', 'five', 'six',
+                    'seven', 'eight', 'nine', 'ten'];
+  const laneword = n => LANEWORD[n] || String(n);
+  const noDrop = d.lanes.filter(l => !l.may_drop).length;
+  $('#nodropcount').textContent =
+      laneword(noDrop).replace(/^./, c => c.toUpperCase());
+  $('#lanecount').textContent = laneword(d.lanes.length);
+
+  const verdictCls = { situational: 'c-bad', check: 'c-unk1', ok: 'c-plain' };
+
+  function renderDropped() {
+    $('#droppedlist').innerHTML = d.dropped.length ? d.dropped.map(x => `
+      <div class="droprow" data-item="${x.item_id}">
+        <div>
+          <div class="dt">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}</div>
+          <div class="dr">${esc(x.reason)}</div>
+          <div class="dr">${esc(x.source)} · ${esc(x.lane)} lane</div>
+        </div>
+        <span class="chip ${verdictCls[x.verdict] || 'c-plain'}">${esc(x.verdict_label)}</span>
+        <button class="ovr" data-item="${x.item_id}"${x.reinstated ? ' data-done="1" disabled' : ''}>
+          ${x.reinstated ? 'Reinstated' : 'Reinstate'}
+        </button>
+      </div>`).join('')
+      : '<div class="emptystate">Nothing was dropped in this window.</div>';
+
+    $$('#droppedlist .ovr').forEach(btn => {
+      if (btn.disabled) return;
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        btn.textContent = 'Reinstating…';
+        try {
+          await api(`/api/intake/${btn.dataset.item}/reinstate`, { method: 'POST' });
+          btn.dataset.done = '1';
+          btn.textContent = 'Reinstated';
+          const row = btn.closest('.droprow');
+          row.querySelector('.dr').textContent =
+            'REINSTATED by an analyst — now filed, and visible on the Queue.';
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = 'Retry';
+          console.error(err);
+        }
+      });
+    });
+  }
+
+  $('#dropnote').textContent =
+    `${num(d.dropped_total)} dropped · ${num(d.reinstated_count)} reinstated`;
+
+  // No lane may take more than PER_LANE_CAP of the rows below, which shortens
+  // the list -- so it says per lane how much of it is on screen. A list that
+  // elides rows silently is the failure this page exists to catch.
+  $('#dropbylane').innerHTML = ((d.dropped_by_lane || []).length
+    ? '<span style="margin-right:6px">Dropped by every lane (shown of total):</span>' : '')
+    + (d.dropped_by_lane || []).map(l =>
+    `<span class="chip c-plain" style="margin:0 6px 4px 0" title="${
+      num(l.elided)} more not shown">${esc(l.lane)} ${num(l.shown)} of ${
+      num(l.dropped)}</span>`).join('');
+  renderDropped();
+  clip($('#droppedlist'), { height: 440, label: 'dropped items' });
+
+  /* products we run that nothing we collect ever matches */
+  try {
+    /* "Rapid7 Insight Agent", not "Rapid7 Rapid7 Insight Agent"; and "CrowdStrike
+       Sensor Platform", not "CrowdStrike, Inc. CrowdStrike Sensor Platform". */
+    const withVendor = (vendor, product) => {
+      const v = String(vendor || '').trim(), p = String(product || '').trim();
+      const core = v.replace(/[,.]?\s+(inc|ltd|llc|limited|corp|corporation|co|gmbh|plc)\.?$/i, '').toLowerCase();
+      return !v || (core && p.toLowerCase().startsWith(core)) ? p : `${v} ${p}`;
+    };
+    const pc = await api('/api/product-coverage');
+    $('#pcnote').textContent =
+      `${num(pc.products_unmatched)} of ${num(pc.products_examined)} unmatched · ` +
+      `${pc.match_rate_pct}% matched · ≥${pc.min_hosts} hosts`;
+    $('#pcbody').innerHTML = pc.rows.length ? pc.rows.map(r => `
+      <tr class="norow" title="${esc(r.why)}">
+        <td class="vname">${esc(withVendor(r.vendor, r.product))}</td>
+        <td class="vmono">${num(r.hosts)}</td>
+        <td><span class="chip ${r.vendor_is_tracked ? 'c-unk1' : 'c-bad'}">
+          ${r.vendor_is_tracked ? 'None in window' : 'Vendor not tracked'}</span></td>
+      </tr>`).join('')
+      : '<tr><td colspan="3" class="emptystate">Every product above the threshold matches something.</td></tr>';
+    clip($('#pcbody').closest('.tablewrap'), { height: 360, label: 'products' });
+  } catch (err) { failTile($('#pcbody'), err); }
+
+  /* A wired feed says which one; "No feed" is the whole story, and the line
+     under the table says what it means once rather than on 429 rows. */
+  $('#srcbody').innerHTML = d.coverage.map(s => `
+    <tr class="${s.feed_wired ? '' : 'norow'}" title="${esc(s.notes || '')}">
+      <td class="vname">${esc(s.label || s.vendor)}</td>
+      <td class="vmono">${esc(s.footprint_label)}</td>
+      <td>
+        ${s.feed_wired && s.feed_url
+          ? `<a href="${esc(s.feed_url)}" target="_blank" rel="noopener"><span class="chip c-good">Wired &#8599;</span></a>`
+          : `<span class="chip ${s.feed_wired ? 'c-good' : 'c-bad'}">${s.feed_wired ? 'Wired' : 'No feed'}</span>`}
+        ${s.feed_wired && s.notes ? `<div class="feednote">${esc(s.notes)}</div>` : ''}
+      </td>
+    </tr>`).join('');
+  clip($('#srcbody').closest('.tablewrap'), { height: 380, label: 'vendors' });
+
+  // Lane table is only six rows, but clip() no-ops when content already fits.
+  clip($('#lanebody').closest('.tablewrap'), { height: 420, label: 'lanes' });
+}
+
+(async function () {
+  startClock('');
+  await load();
+  $$('.filters button[data-since]').forEach(b => b.addEventListener('click', async () => {
+    $$('.filters button[data-since]').forEach(o => o.setAttribute('aria-pressed', 'false'));
+    b.setAttribute('aria-pressed', 'true');
+    SINCE = b.dataset.since;
+    await load();
+  }));
+})();
+</script>
+
+<script nonce="{{ csp_nonce }}">
+(async function () {
+  const d = await api('/api/reconciliation');
+  const note = $('#reconnote');
+  const body = $('#reconbody');
+
+  if (!d.ever_run) {
+    note.textContent = 'never run';
+    body.innerHTML = `
+      <p class="advisory-note">${esc(d.what)}</p>
+      <p class="vmono" style="margin-top:8px">${esc(d.how)}</p>`;
+    return;
+  }
+
+  note.textContent = `${num(d.host_cve_pairs_compared)} host/CVE pairs · `
+    + `${d.agreement_pct}% agreement`;
+
+  const t = d.tally || {};
+  const miss = t.we_miss || 0, over = t.we_overcall || 0;
+
+  // Misses first and in the alert colour: an over-call costs an analyst time,
+  // a miss is an exposure nobody is looking at.
+  body.innerHTML = `
+    <div class="statrow">
+      <div class="stat"><div class="statval ${miss ? 'alert' : 'ok'}">${num(miss)}</div>
+        <div class="statlab">Rapid7 says vulnerable, we do not</div></div>
+      <div class="stat"><div class="statval ${over ? '' : 'ok'}">${num(over)}</div>
+        <div class="statlab">We say vulnerable, Rapid7 does not</div></div>
+      <div class="stat"><div class="statval ok">${num(t.agree_vulnerable || 0)}</div>
+        <div class="statlab">Both say vulnerable</div></div>
+      <div class="stat"><div class="statval">${num(t.other_product || 0)}</div>
+        <div class="statlab">Same CVE, product we do not track it against</div></div>
+    </div>
+
+    <p class="advisory-note" style="margin-top:10px">
+      Advisory only &mdash; the console's verdict never changes a confidence state
+      on this board. Also ${num(t.agree_clear || 0)} where both say not vulnerable,
+      ${num(t.we_unsure || 0)} Rapid7 judged but we could not resolve a version for,
+      and ${num(t.not_covered || 0)} we track that Rapid7 has no verdict on.
+      &ldquo;Same CVE, different product&rdquo; is the coverage signal: a shared
+      Chromium CVE that NVD records against Chrome and Rapid7 raises on Edge is
+      a real exposure we are not showing, not a matching error.
+    </p>
+
+    ${(d.worst_products || []).length ? `
+      <div class="tablewrap" id="reconwrap" style="margin-top:12px">
+        <table class="threats">
+          <thead><tr><th>Product</th><th class="num">Missed</th>
+            <th class="num">Over-called</th><th class="num">Agreed</th></tr></thead>
+          <tbody>${d.worst_products.map(p => `
+            <tr>
+              <td>${esc(p.product)}</td>
+              <td class="num" style="color:${p.misses ? 'var(--bad)' : 'inherit'}">${num(p.misses)}</td>
+              <td class="num">${num(p.overcalls)}</td>
+              <td class="num">${num(p.agreements)}</td>
+            </tr>`).join('')}</tbody>
+        </table>
+      </div>
+      <p class="advisory-note">A matching bug shows up as one product going wrong
+        on many hosts at once, which is why this is grouped by product.</p>` : ''}
+
+    <p class="vmono" style="margin-top:10px">
+      ${countOf(d.verdicts_stored, 'console verdict')} collected
+      ${d.verdicts_collected_at ? '· ' + esc(String(d.verdicts_collected_at).slice(0, 16).replace('T', ' ')) : ''}
+    </p>`;
+
+  const wrap = $('#reconwrap');
+  if (wrap) clip(wrap, { height: 260, label: 'products' });
+})();
+</script>
+
+{% endblock %}

@@ -1,0 +1,51 @@
+# Exposure Dashboard
+#
+#   Demo / local: copy .env.example to .env (set EW_MOCK_INVENTORY=true and
+#                 EW_AUTO_REFRESH=false for the demo), then
+#                 docker compose up --build        ->  http://127.0.0.1:8020
+#   Server:       keep the real values in /opt/<app>/.env.deploy (readable by
+#                 the service user only) and run
+#                 ENV_FILE=/opt/<app>/.env.deploy docker compose up -d --build
+#
+# Full notes: docs/DEPLOY.md.
+services:
+  dashboard:
+    build: .
+    image: exposure-dashboard:latest
+    container_name: exposure-dashboard
+    restart: unless-stopped
+    # Every URL, token and setting comes from here. Nothing is baked into the
+    # image, and nothing in the repo holds a real value.
+    env_file:
+      - ${ENV_FILE:-.env}
+    environment:
+      # Fixed inside the container regardless of the env file: the data paths
+      # are the volumes below, and the port is what the healthcheck calls.
+      EW_DB_PATH: /data/exposurewall.db
+      EW_DATA_DIR: /data
+      EW_VM_CACHE_DIR: /vm-cache
+      EW_PORT: "8020"
+    volumes:
+      # Live estate data. Survives rebuilds and redeploys; never in the image.
+      - dashboard-data:/data          # database, daily copies, job locks
+      - dashboard-vmcache:/vm-cache   # cached tool data, console pin, notes and trend history
+    ports:
+      # Loopback only: a reverse proxy or tunnel on the host (e.g. Cloudflare
+      # Tunnel + Access) is the only way in.
+      - "127.0.0.1:8020:8020"
+    # Hardening that changes nothing the app does: no
+    # Linux capabilities (it binds 8020, not a port below 1024), no gaining
+    # privileges through setuid binaries, and a log that cannot fill the disk.
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  dashboard-data:
+  dashboard-vmcache:

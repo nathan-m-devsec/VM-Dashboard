@@ -1,0 +1,2003 @@
+/* NEW LOOK -- trial. Loaded only on pages that set look = "next"
+   (base.html), after style.css and vm.css, and every rule is under
+   body.look-next, so no other page can change because of this file.
+
+   The design brief: Rapid7's newer console as the inspiration -- neutral
+   charcoal, cards with soft corners, a thin top bar and a rail of pages down the
+   left -- but keeping our own teal, and keeping every bit of the detail this
+   board exists for. Roomier type by default; tables carry a density switch for
+   when a list has to be scanned rather than read. Dark only.
+
+   The palette is set by redefining the same tokens style.css and vm.css use,
+   so the shared components (severity chips, the CVE lookup drawer, tooltips,
+   toasts) follow without being restyled one by one. */
+
+body.look-next {
+  --plane:#17191C; --surface:#1C1F23; --panel:#22262A; --panel-2:#2A2F34;
+  --rule:#30353B; --rule-2:#3E444B;
+  /* --ink-3 was #7F8891: 4.23:1 on --panel, under AA for the 10-12.5px text it
+     carries. #8E979F is 5.13:1. --bad as TEXT (red figures) was #E0503F at
+     3.91:1; #F07565 is 5.39:1 and still reads as the same red. */
+  --ink:#EEF1F3; --ink-2:#AAB2BA; --ink-3:#8E979F;
+  --bad:#F07565;
+  --accent:#4FBEC6; --accent-dim:#2E8E96; --accent-bg:rgba(79,190,198,.12);
+  --f-ui:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --top-h:60px; --rail-w:64px; --rail-open:256px; --radius:10px;
+  --on-ink:#17191C;            /* text on a solid --ink button */
+  font-family:var(--f-ui); font-size:14px; line-height:1.5;
+  background:var(--plane); color:var(--ink);
+  font-feature-settings:"cv11", "ss01";        /* Inter's plainer 1, l and a */
+}
+body.look-next { --rail-now:var(--rail-w); }
+html[data-rail="open"] body.look-next { --rail-now:var(--rail-open); }
+
+/* ------------------------------------------------------------------ top bar */
+
+.look-next .nx-top { position:sticky; top:0; z-index:40; height:var(--top-h);
+  display:flex; align-items:center; gap:14px; padding:0 18px 0 19px;
+  background:var(--surface); border-bottom:1px solid var(--rule); }
+.look-next .nx-brand { display:flex; align-items:center; gap:10px; color:var(--ink);
+  text-decoration:none; min-width:0; }
+.look-next .nx-brand b { font-size:16px; font-weight:700; letter-spacing:-.01em; white-space:nowrap; }
+.look-next .nx-brand span { font-size:12.5px; color:var(--ink-3); white-space:nowrap;
+  padding-left:10px; border-left:1px solid var(--rule-2); }
+.look-next .nx-brand:focus-visible { outline:2px solid var(--accent-dim); outline-offset:4px; border-radius:4px; }
+.look-next .tbtools { margin-left:auto; gap:10px; }
+.look-next .tbsearch { height:36px; padding:0 13px; gap:7px; border-radius:8px;
+  border:1px solid var(--rule-2); background:transparent; color:var(--ink-2);
+  font:500 13.5px/1 var(--f-ui); letter-spacing:0; text-transform:none; }
+.look-next .tbsearch:hover, .look-next .tbsearch[aria-current="page"] {
+  color:var(--ink); border-color:var(--accent-dim); background:var(--accent-bg); }
+.look-next #brief-btn svg { color:var(--accent); }
+.look-next .clock { font-size:12.5px; color:var(--ink-2); padding-left:6px; }
+@media (max-width:900px) { .look-next .nx-brand span { display:none; } }
+/* A phone: the tools keep their icons and accessible names, lose the words. */
+@media (max-width:600px) {
+  .look-next .nx-top { padding:0 12px; gap:10px; }
+  .look-next .clock { display:none; }
+  .look-next .tbsearch { padding:0 10px; }
+  .look-next .tbsearch span { display:none; }
+}
+
+/* --------------------------------------------------------------------- rail */
+
+.look-next .nx-rail { position:fixed; z-index:35; top:var(--top-h); left:0; bottom:0;
+  width:var(--rail-now); display:flex; flex-direction:column; gap:6px; padding:12px 10px;
+  background:var(--surface); border-right:1px solid var(--rule);
+  transition:width .18s ease; overflow:hidden; }
+.look-next .nx-groups { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden;
+  margin:4px -10px; padding:0 10px; }
+.look-next .nx-group + .nx-group { margin-top:10px; padding-top:10px; border-top:1px solid var(--rule); }
+.look-next .nx-gl { display:none; }
+
+.look-next .nx-link, .look-next .nx-railbtn, .look-next .nx-goto {
+  position:relative; display:flex; align-items:center; gap:12px; width:100%; height:40px;
+  padding:0 12px; border:0; border-radius:8px; background:transparent; color:var(--ink-2);
+  font:500 14px/1 var(--f-ui); text-decoration:none; cursor:pointer; white-space:nowrap; }
+.look-next .nx-link .ico, .look-next .nx-railbtn .ico, .look-next .nx-goto .ico { flex:none; }
+.look-next .nx-link:hover, .look-next .nx-railbtn:hover, .look-next .nx-goto:hover {
+  background:var(--panel-2); color:var(--ink); }
+.look-next .nx-link:focus-visible, .look-next .nx-railbtn:focus-visible, .look-next .nx-goto:focus-visible {
+  outline:2px solid var(--accent-dim); outline-offset:-2px; }
+/* The current page: a teal bar and teal icon, not a filled block. */
+.look-next .nx-link[aria-current="page"] { color:var(--ink); background:var(--accent-bg); }
+.look-next .nx-link[aria-current="page"] .ico { color:var(--accent); }
+.look-next .nx-link[aria-current="page"]::before { content:""; position:absolute; left:0; top:9px;
+  bottom:9px; width:3px; border-radius:2px; background:var(--accent); }
+.look-next .nx-l { overflow:hidden; text-overflow:ellipsis; }
+.look-next .nx-rail kbd { margin-left:auto; font:500 11px/1 var(--f-mono); color:var(--ink-3);
+  border:1px solid var(--rule-2); border-radius:4px; padding:3px 5px; }
+
+/* Closed: icons only, centred; the name comes up beside the icon (look.js). */
+html:not([data-rail="open"]) .look-next .nx-l { display:none; }
+html:not([data-rail="open"]) .look-next .nx-link,
+html:not([data-rail="open"]) .look-next .nx-railbtn,
+html:not([data-rail="open"]) .look-next .nx-goto { justify-content:center; padding:0; }
+
+/* Open: named groups, a search-field "Go to", a labelled collapse. */
+html[data-rail="open"] .look-next .nx-goto { border:1px solid var(--rule-2); color:var(--ink-3); }
+html[data-rail="open"] .look-next .nx-group + .nx-group { border-top:0; margin-top:6px; padding-top:0; }
+html[data-rail="open"] .look-next .nx-gl { display:block; padding:12px 12px 6px; font:600 11px/1.2 var(--f-ui);
+  letter-spacing:.09em; text-transform:uppercase; color:var(--ink-3); white-space:nowrap; }
+html[data-rail="open"] .look-next .nx-railbtn .ico { transform:scaleX(-1); }
+
+/* The page moves over for the rail -- pushed, not covered, as in the reference --
+   except on a narrow window, where an open rail lies over the page instead. */
+.look-next .nx-main, .look-next .footnote { margin-left:var(--rail-now); transition:margin-left .18s ease; }
+@media (max-width:1100px) {
+  .look-next .nx-main, .look-next .footnote { margin-left:var(--rail-w); }
+  html[data-rail="open"] .look-next .nx-rail { box-shadow:12px 0 32px rgba(0,0,0,.45); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .look-next .nx-rail, .look-next .nx-main, .look-next .footnote { transition:none; }
+}
+
+/* The name beside a closed rail's icon. One fixed element moved by look.js: a
+   ::after inside the rail would be clipped by its scroll box. */
+.look-next .nx-tip { position:fixed; z-index:60; pointer-events:none; padding:6px 10px;
+  border-radius:6px; background:#0F1113; border:1px solid var(--rule-2); color:var(--ink);
+  font:500 12.5px/1.2 var(--f-ui); white-space:nowrap; opacity:0; transform:translate(-4px,-50%);
+  transition:opacity .12s, transform .12s; }
+.look-next .nx-tip.on { opacity:1; transform:translate(0,-50%); }
+
+/* --------------------------------------------------------------------- page */
+
+.look-next .nx-main { padding:24px 32px 12px; min-width:0; }
+@media (max-width:760px) { .look-next .nx-main { padding:16px; } }
+
+.look-next .nx-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px 24px;
+  flex-wrap:wrap; margin:0 0 22px; }
+.look-next .nx-title { margin:0; font-size:26px; font-weight:600; letter-spacing:-.015em; line-height:1.2; }
+.look-next .nx-sub { margin:6px 0 0; font-size:13.5px; color:var(--ink-3); }
+.look-next .nx-sub b { color:var(--ink-2); font-weight:500; }
+.look-next .nx-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+
+.look-next .nx-btn { display:inline-flex; align-items:center; gap:8px; height:40px; padding:0 16px;
+  border-radius:8px; border:1px solid var(--rule-2); background:transparent; color:var(--ink);
+  font:600 14px/1 var(--f-ui); text-decoration:none; cursor:pointer; white-space:nowrap; }
+.look-next .nx-btn:hover { background:var(--panel-2); }
+.look-next .nx-btn:focus-visible, .look-next .nx-iconbtn:focus-visible, .look-next .nx-textbtn:focus-visible,
+.look-next .nx-select select:focus-visible, .look-next .nx-kpi:focus-visible, .look-next .nx-alert-toggle:focus-visible {
+  outline:2px solid var(--accent); outline-offset:2px; }
+.look-next .nx-btn-ai { border-color:rgba(79,190,198,.55); }
+.look-next .nx-btn-ai .ico { color:var(--accent); }
+.look-next .nx-btn-ai:hover { background:var(--accent-bg); }
+.look-next .nx-btn-primary { background:var(--ink); border-color:var(--ink); color:var(--on-ink); }
+.look-next .nx-btn-primary:hover { background:#D8DDE1; }
+
+/* A native select in a styled box: keyboard, screen readers and the phone's own
+   picker all for free. The arrow is drawn by the wrapper, not an image. */
+.look-next .nx-select { position:relative; display:inline-flex; align-items:center; }
+.look-next .nx-select > span { position:absolute; left:13px; font-size:12px; color:var(--ink-3);
+  pointer-events:none; }
+.look-next .nx-select select { appearance:none; -webkit-appearance:none; height:40px;
+  padding:0 38px 0 13px; border-radius:8px; border:1px solid var(--rule-2); background:transparent;
+  color:var(--ink); font:500 14px/1 var(--f-ui); cursor:pointer; }
+.look-next .nx-select select option { background:var(--panel); color:var(--ink); }
+.look-next .nx-select::after { content:""; position:absolute; right:15px; top:50%; width:7px; height:7px;
+  margin-top:-6px; border-right:1.6px solid var(--ink-2); border-bottom:1.6px solid var(--ink-2);
+  transform:rotate(45deg); pointer-events:none; }
+
+/* ----------------------------------------------------------- alert banner */
+
+.look-next .nx-alert { border:1px solid rgba(224,80,63,.7); background:rgba(224,80,63,.06);
+  border-radius:var(--radius); margin:0 0 22px; }
+.look-next .nx-alert.ok { border-color:var(--rule-2); background:var(--panel); }
+/* The accuracy check, under the KEV banner: a word, then why (look.js). */
+.look-next .nx-acc { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:-10px 0 22px;
+  padding:10px 18px; border:1px solid rgba(217,160,58,.6); border-radius:var(--radius);
+  background:rgba(217,160,58,.06); color:var(--ink-2); font:500 13.5px/1.4 var(--f-ui); text-decoration:none; }
+.look-next .nx-acc[hidden] { display:none; }
+.look-next .nx-acc[data-level="red"] { border-color:rgba(224,80,63,.7); background:rgba(224,80,63,.06); }
+.look-next .nx-acc-word { font-family:var(--f-mono); font-size:11px; font-weight:600; letter-spacing:.1em;
+  text-transform:uppercase; color:var(--warn); }
+.look-next .nx-acc[data-level="red"] .nx-acc-word { color:#F08978; }
+.look-next .nx-acc-text { flex:1 1 240px; min-width:0; overflow-wrap:anywhere; }
+.look-next .nx-acc-go { font-family:var(--f-mono); font-size:11px; color:var(--accent); }
+.look-next .nx-acc:hover .nx-acc-go, .look-next .nx-acc:focus-visible .nx-acc-go { text-decoration:underline; }
+.look-next .nx-acc:focus-visible { outline:2px solid var(--accent-dim); outline-offset:2px; }
+/* The refresh banner, same shape as the accuracy one, at the top of
+   every page. The close button hides it until the problem changes. */
+.look-next .nx-refalert { margin:0 0 18px; }
+.look-next .nx-refalert-x { background:none; border:0; color:var(--ink-3); font-size:20px; line-height:1;
+  padding:2px 6px; cursor:pointer; border-radius:var(--radius); min-width:32px; min-height:32px; }
+.look-next .nx-refalert-x:hover, .look-next .nx-refalert-x:focus-visible { color:var(--ink); background:var(--panel-2, rgba(255,255,255,.06)); }
+.look-next .nx-alert.unknown { border-color:var(--rule-2); background:var(--panel); }
+.look-next .nx-alert-toggle { display:flex; align-items:center; gap:12px; width:100%; min-height:58px;
+  padding:12px 18px; border:0; border-radius:var(--radius); background:transparent; color:var(--ink);
+  font:500 16px/1.3 var(--f-ui); text-align:left; cursor:pointer; }
+.look-next .nx-alert-toggle[disabled] { cursor:default; }
+.look-next .nx-alert-toggle > .ico:first-child { color:var(--bad); flex:none; }
+.look-next .nx-alert.ok .nx-alert-toggle > .ico:first-child { color:var(--good); }
+.look-next .nx-alert.unknown .nx-alert-toggle > .ico:first-child { color:var(--ink-3); }
+.look-next .nx-count { display:inline-grid; place-items:center; min-width:26px; height:26px; padding:0 7px;
+  border-radius:13px; background:var(--ink); color:var(--on-ink); font:700 13px/1 var(--f-ui); }
+.look-next .nx-alert-sub { font-size:13px; color:var(--ink-3); font-weight:400; }
+.look-next .nx-alert-toggle .nx-chev { margin-left:auto; flex:none; color:var(--ink-2); transition:transform .15s; }
+.look-next .nx-alert-toggle[aria-expanded="true"] .nx-chev { transform:rotate(180deg); }
+@media (max-width:760px) {
+  .look-next .nx-alert-toggle { flex-wrap:wrap; }
+  .look-next .nx-alert-toggle .nx-chev { order:2; }
+  .look-next #kev-title { flex:1 1 0; min-width:0; }
+  .look-next .nx-alert-sub { order:3; flex-basis:100%; padding-left:34px; }
+}
+.look-next .nx-alert-body { padding:0 18px 16px; }
+.look-next .nx-alert-body[hidden] { display:none; }
+.look-next .nx-alert-foot { margin-top:12px; font-size:13px; color:var(--ink-3); }
+
+/* ------------------------------------------------------------------- KPIs */
+
+.look-next .nx-kpis { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:16px; margin:0 0 16px; }
+@media (max-width:1180px) { .look-next .nx-kpis { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+@media (max-width:620px) { .look-next .nx-kpis { grid-template-columns:1fr; } }
+.look-next .nx-kpi { display:flex; flex-direction:column; gap:6px; padding:18px 20px 14px;
+  background:var(--panel); border:1px solid var(--rule); border-radius:var(--radius);
+  color:var(--ink); text-decoration:none; min-width:0; transition:border-color .12s, background .12s; }
+.look-next .nx-kpi:hover { border-color:var(--rule-2); background:var(--panel-2); }
+.look-next .nx-klab { font-size:13.5px; font-weight:500; color:var(--ink-2); }
+.look-next .nx-kfig { font-size:32px; font-weight:700; letter-spacing:-.02em; line-height:1.1;
+  font-variant-numeric:tabular-nums; }
+.look-next .nx-kfig.pending { color:var(--ink-3); }
+.look-next .nx-kdelta { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; min-height:20px;
+  font-size:13px; font-variant-numeric:tabular-nums; }
+.look-next .nx-kdelta b { font-weight:600; }
+.look-next .nx-kdelta .worse { color:var(--sev-crit-ink, #EC6552); }
+.look-next .nx-kdelta .better { color:#3FBF86; }
+.look-next .nx-kdelta .level { color:var(--ink-2); }
+.look-next .nx-kdelta .vs { color:var(--ink-3); }
+.look-next .nx-knote { font-size:12.5px; color:var(--ink-3); }
+.look-next .nx-kspark { height:34px; margin-top:4px; }
+.look-next .nx-kspark .axlab { font-family:var(--f-ui); font-size:11.5px; letter-spacing:0; }
+
+/* ------------------------------------------------------- projected impact */
+
+.look-next .nx-impact { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px 24px;
+  align-items:center; padding:20px 22px; margin:0 0 16px; background:var(--panel);
+  border:1px solid var(--rule); border-radius:var(--radius); }
+.look-next .nx-impact h2 { margin:0; font-size:18px; font-weight:600; letter-spacing:-.01em; }
+.look-next .nx-impact p { margin:5px 0 0; font-size:13.5px; color:var(--ink-3); }
+.look-next .nx-impact p a { color:var(--accent); text-decoration:none; white-space:nowrap; }
+.look-next .nx-impact p a:hover { text-decoration:underline; }
+.look-next .nx-chips { display:flex; gap:12px; flex-wrap:wrap; justify-content:flex-end; }
+.look-next .nx-chip { display:flex; align-items:center; gap:10px; padding:13px 18px; border-radius:var(--radius);
+  background:var(--panel-2); min-width:0; }
+.look-next .nx-chip .ico { color:var(--accent); flex:none; }
+.look-next .nx-chip b { font-size:22px; font-weight:700; letter-spacing:-.01em; font-variant-numeric:tabular-nums; }
+.look-next .nx-chip span { font-size:13.5px; color:var(--ink-2); line-height:1.3; }
+.look-next .nx-impact-list { grid-column:1 / -1; }
+.look-next .nx-impact-list > summary { cursor:pointer; color:var(--accent); font-size:13.5px; font-weight:600;
+  list-style:none; display:inline-flex; align-items:center; gap:6px; }
+.look-next .nx-impact-list > summary::-webkit-details-marker { display:none; }
+.look-next .nx-impact-list > summary .ico { transition:transform .15s; }
+.look-next .nx-impact-list[open] > summary .ico { transform:rotate(180deg); }
+.look-next .nx-impact-list > summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; border-radius:4px; }
+.look-next .nx-impact-list[open] > summary { margin-bottom:10px; }
+@media (max-width:1000px) {
+  .look-next .nx-impact { grid-template-columns:1fr; }
+  .look-next .nx-chips { justify-content:flex-start; }
+}
+
+/* ------------------------------------------------------------------ cards */
+
+.look-next .nx-grid { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:16px; align-items:start; }
+.look-next .nx-stack { display:flex; flex-direction:column; gap:16px; min-width:0; }
+/* Two columns only where the host tables fit whole: below this their Owner and
+   Last-scan columns scrolled out of sight inside the card (1280px laptop). */
+@media (max-width:1440px) { .look-next .nx-grid { grid-template-columns:1fr; } }
+
+.look-next .nx-card { position:relative; min-width:0; padding:16px 20px 20px; background:var(--panel);
+  border:1px solid var(--rule); border-radius:var(--radius); }
+.look-next .nx-card-head { display:flex; align-items:center; gap:6px; min-height:36px; margin:0 0 2px; }
+.look-next .nx-card-head h2 { margin:0; font-size:16px; font-weight:600; letter-spacing:-.005em; white-space:nowrap; }
+.look-next .nx-card-tools { margin-left:auto; display:flex; gap:2px; }
+.look-next .nx-card-note { margin:0 0 14px; font-size:13px; color:var(--ink-3); }
+.look-next .nx-iconbtn { display:inline-grid; place-items:center; width:32px; height:32px; padding:0;
+  border:0; border-radius:6px; background:transparent; color:var(--ink-3); cursor:pointer; }
+.look-next .nx-iconbtn:hover, .look-next .nx-iconbtn[aria-expanded="true"],
+.look-next .nx-iconbtn[aria-pressed="true"] { background:var(--panel-2); color:var(--ink); }
+.look-next .nx-iconbtn.spin .ico { animation:nxspin .7s linear; }
+@keyframes nxspin { to { transform:rotate(360deg); } }
+
+/* The (i) explanation: what the card shows and where the numbers come from. */
+.look-next .nx-pop { position:absolute; z-index:45; top:52px; left:16px; right:16px; max-width:440px;
+  padding:13px 15px; border-radius:8px; background:#121417; border:1px solid var(--rule-2);
+  box-shadow:0 12px 32px rgba(0,0,0,.45); font-size:13px; line-height:1.6; color:var(--ink-2); }
+.look-next .nx-pop[hidden] { display:none; }
+.look-next .nx-pop b { color:var(--ink); font-weight:600; }
+
+/* ----------------------------------------------------------------- tables */
+
+.look-next .nx-tablewrap { overflow-x:auto; }
+.look-next .nx-tablewrap.scroll { max-height:560px; overflow-y:auto; }
+.look-next .nx-table { width:100%; border-collapse:collapse; font-size:13.5px; }
+.look-next .nx-table th { position:sticky; top:0; z-index:1; background:var(--panel); text-align:left;
+  padding:10px; border-bottom:1px solid var(--rule-2); font:600 12.5px/1.3 var(--f-ui);
+  color:var(--ink-2); white-space:nowrap; }
+/* Proportional figures with tabular digits, as the reference does; the old
+   tables' mono is kept only for identifiers (.mono: CVE, KB, versions). */
+.look-next .nx-table td { padding:12px 10px; border-bottom:1px solid var(--rule); vertical-align:middle;
+  font-family:var(--f-ui); }
+.look-next .nx-table th:first-child, .look-next .nx-table td:first-child { padding-left:12px; }
+.look-next .nx-table .clip { display:block; max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.look-next .nx-table tbody tr:hover td { background:rgba(255,255,255,.025); }
+.look-next .nx-table tbody tr:last-child td { border-bottom:0; }
+.look-next .nx-table .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.look-next .nx-table .mono { font-family:var(--f-mono); font-size:12.5px; }
+.look-next .nx-table .dim { color:var(--ink-3); }
+.look-next .nx-table .zero { color:var(--ink-3); opacity:.6; }
+.look-next .nx-table a { color:var(--accent); text-decoration:none; }
+.look-next .nx-table a:hover { text-decoration:underline; }
+.look-next .nx-table .host { max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.look-next .nx-table th.sortable { cursor:pointer; user-select:none; }
+.look-next .nx-table th.sortable:hover { color:var(--ink); }
+.look-next .nx-table th.sortable.num .sarrow { margin-right:4px; }
+.look-next .nx-table th .sarrow { color:var(--accent); }
+/* Compact rows for scanning a long list; remembered per card (look.js). */
+.look-next .nx-compact .nx-table td { padding:6px 10px; }
+.look-next .nx-compact .nx-table th { padding:7px 10px; }
+.look-next .nx-compact .nx-table { font-size:13px; }
+
+/* A risk score with its bar, scaled to the riskiest host shown. */
+.look-next .nx-risk { display:flex; align-items:center; gap:10px; justify-content:flex-end; }
+.look-next .nx-risk i { display:block; width:64px; height:6px; border-radius:3px; background:var(--panel-2); overflow:hidden; }
+.look-next .nx-risk i > i { height:100%; width:auto; background:var(--viz); border-radius:3px; }
+.look-next .nx-risk i > i.hot { background:var(--sev-crit); }
+
+.look-next .nx-more { display:flex; align-items:center; justify-content:space-between; gap:12px;
+  margin-top:12px; font-size:13px; color:var(--ink-3); }
+.look-next .nx-textbtn { padding:4px 2px; border:0; background:transparent; color:var(--accent);
+  font:600 13px/1.2 var(--f-ui); cursor:pointer; border-radius:4px; text-decoration:none; }
+.look-next .nx-textbtn:hover { text-decoration:underline; }
+
+/* Small labelled flags in a table cell: same words as the old chips. The
+   colours fall back for the threat-intel pages, which do not load vm.css: the
+   KEV drawer's "Known exploited" read as plain white text there. */
+.look-next .nx-flag { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600;
+  background:var(--sev-crit-bg, rgba(224,80,63,.14)); color:var(--sev-crit-ink, #EC6552); white-space:nowrap; }
+.look-next .nx-flag.soft { background:var(--panel-2); color:var(--ink-2); }
+
+/* Segmented control (the trend card's metric). */
+.look-next .nx-seg { display:inline-flex; padding:3px; gap:2px; border-radius:8px; background:var(--plane);
+  border:1px solid var(--rule); flex-wrap:nowrap; }
+.look-next .nx-seg button { height:28px; padding:0 11px; border:0; border-radius:6px; background:transparent;
+  color:var(--ink-2); font:500 12.5px/1 var(--f-ui); cursor:pointer; }
+.look-next .nx-seg button[aria-pressed="true"] { background:var(--panel-2); color:var(--ink); }
+.look-next .nx-seg button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.look-next .nx-trend { margin-top:14px; }
+.look-next .nx-trend-foot { display:flex; justify-content:space-between; margin-top:8px; font-size:12px; color:var(--ink-3); }
+.look-next .nx-trend-stat { display:flex; gap:18px; flex-wrap:wrap; margin-top:12px; font-size:13px; color:var(--ink-3); }
+.look-next .nx-trend-stat b { color:var(--ink); font-size:15px; font-variant-numeric:tabular-nums; }
+
+/* ------------------------------------------------------ restyled shared parts */
+
+.look-next .feedrow { padding:10px 0; font-size:13.5px; border-bottom:1px solid var(--rule); }
+.look-next .feedrow .vflag { font-family:var(--f-ui); font-size:11.5px; }
+.look-next .bars { gap:12px; }
+.look-next .barlab { font-family:var(--f-ui); font-size:13px; color:var(--ink-2); }
+.look-next .barlab b { font-size:13.5px; }
+.look-next .bartrack { height:10px; border-radius:5px; }
+.look-next .barfill { border-radius:5px; }
+.look-next .vmeta { font-family:var(--f-ui); font-size:12.5px; color:var(--ink-3); letter-spacing:0; }
+.look-next .btn { height:36px; padding:0 14px; border-radius:8px; font:600 13.5px/1 var(--f-ui);
+  letter-spacing:0; text-transform:none; }
+.look-next .btn-primary { background:transparent; color:var(--ink); border:1px solid var(--rule-2); }
+.look-next .btn-primary:hover { background:var(--panel-2); }
+.look-next .emptystate, .look-next .failstate { font-size:13.5px; }
+.look-next .emptystate.panel b, .look-next .failstate.panel b { font-size:14px; }
+.look-next .tooltip { background:#121417; border-color:var(--rule-2); font-family:var(--f-ui); border-radius:6px; }
+.look-next .footnote { padding:20px 32px 40px; font-family:var(--f-ui); font-size:12.5px; }
+.look-next .fnote > summary { font-family:var(--f-ui); font-size:12.5px; letter-spacing:0; text-transform:none; }
+.look-next .mockbadge { font-family:var(--f-ui); letter-spacing:.04em; }
+
+/* --------------------------------------------------------------- skeletons */
+
+/* The card's shape while its data loads, instead of the word "Loading". */
+.look-next .nx-skel { display:block; height:12px; border-radius:6px;
+  background:linear-gradient(90deg, var(--panel-2) 0%, #353B41 45%, var(--panel-2) 90%);
+  background-size:300% 100%; animation:nxshim 1.5s ease-in-out infinite; }
+.look-next .nx-skel.big { height:30px; width:58%; border-radius:8px; }
+.look-next .nx-skelrows { display:grid; gap:16px; padding:6px 0; }
+.look-next .nx-skelrow { display:grid; grid-template-columns:2.4fr 1fr 1fr 1fr; gap:22px; }
+@keyframes nxshim { 0% { background-position:100% 0; } 100% { background-position:0 0; } }
+@media (prefers-reduced-motion:reduce) { .look-next .nx-skel { animation:none; } }
+
+/* ------------------------------------------------------------- dialogs */
+
+.look-next dialog.nx-modal, .look-next dialog.nx-palette { padding:0; border:1px solid var(--rule-2);
+  border-radius:12px; background:var(--panel); color:var(--ink); box-shadow:0 24px 64px rgba(0,0,0,.55); }
+.look-next dialog.nx-modal::backdrop, .look-next dialog.nx-palette::backdrop { background:rgba(8,9,10,.6); }
+.look-next dialog.nx-modal { width:min(1240px, 94vw); max-height:88vh; }
+.look-next .nx-modal-head { display:flex; align-items:center; gap:10px; padding:14px 18px 14px 22px;
+  border-bottom:1px solid var(--rule); }
+.look-next .nx-modal-head h2 { margin:0; font-size:18px; font-weight:600; }
+.look-next .nx-modal-head .nx-iconbtn { margin-left:auto; }
+.look-next .nx-modal-body { padding:16px 22px 22px; overflow:auto; max-height:calc(88vh - 64px); }
+.look-next .nx-modal-body .nx-tablewrap.scroll { max-height:none; }
+
+.look-next dialog.nx-palette { width:min(640px, 92vw); margin-top:12vh; }
+.look-next .nx-palette-in { position:relative; border-bottom:1px solid var(--rule); }
+.look-next .nx-palette-in .ico { position:absolute; left:18px; top:50%; transform:translateY(-50%); color:var(--ink-3); }
+.look-next .nx-palette-in input { width:100%; height:56px; padding:0 18px 0 50px; border:0; background:transparent;
+  color:var(--ink); font:400 16px/1 var(--f-ui); outline:none; }
+.look-next .nx-palette-list { list-style:none; margin:0; padding:6px; max-height:52vh; overflow:auto; }
+.look-next .nx-palette-list li { display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:8px;
+  color:var(--ink-2); cursor:pointer; font-size:14px; }
+.look-next .nx-palette-list li .ico { flex:none; }
+.look-next .nx-palette-list li small { margin-left:auto; color:var(--ink-3); font-size:12px; }
+.look-next .nx-palette-list li[aria-selected="true"] { background:var(--accent-bg); color:var(--ink); }
+.look-next .nx-palette-list li[aria-selected="true"] .ico { color:var(--accent); }
+.look-next .nx-palette-foot { display:flex; gap:16px; padding:10px 16px; border-top:1px solid var(--rule);
+  font-size:12px; color:var(--ink-3); }
+.look-next .nx-palette-foot kbd { font:500 11px/1 var(--f-mono); border:1px solid var(--rule-2); border-radius:4px;
+  padding:2px 5px; margin-right:4px; }
+.look-next .nx-table .worse { color:var(--sev-crit-ink, #EC6552); font-weight:600; }
+
+/* ======================================================================
+   THE OTHER PAGES' OWN PARTS, IN THE NEW LOOK
+
+   Every page keeps its markup and its script; these rules only restyle the
+   shared pieces they are built from (KPI tiles, tiles, the filter bar, search,
+   dropdowns, the .vt tables, notes, the About button). Restyling instead of
+   rewriting is deliberate: the data code never changes, so nothing it shows
+   can go missing in the move.
+   ====================================================================== */
+
+/* Page header parts used by the rolled-out pages. */
+.look-next .nx-headtext { min-width:0; }
+.look-next .nx-titlerow { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.look-next .nx-head .vnote { margin:6px 0 0; padding:0; border:0; background:none; font:400 13.5px/1.5 var(--f-ui);
+  letter-spacing:0; color:var(--ink-3); }
+.look-next .nx-head .vnote b { color:var(--ink-2); font-weight:500; }
+.look-next .nx-head .vnote.warn { color:var(--sev-crit-ink, #EC6552); }
+
+/* Underline tabs under a page title (Sweeps' lenses, Software's views). */
+.look-next .nx-tabs { display:flex; gap:4px; flex-wrap:wrap; margin:0 0 20px; border-bottom:1px solid var(--rule); }
+.look-next .nx-tabs > button { position:relative; height:44px; padding:0 16px; border:0; border-radius:0; background:transparent;
+  color:var(--ink-2); font:600 14px/1 var(--f-ui); letter-spacing:0; text-transform:none; cursor:pointer; }
+.look-next .nx-tabs > button:hover { color:var(--ink); background:transparent; }
+.look-next .nx-tabs > button[aria-pressed="true"], .look-next .nx-tabs > button[aria-selected="true"] { color:var(--ink); background:transparent; }
+.look-next .nx-tabs > button[aria-pressed="true"]::after, .look-next .nx-tabs > button[aria-selected="true"]::after {
+  content:""; position:absolute; left:8px; right:8px; bottom:-1px; height:2px; border-radius:2px; background:var(--accent); }
+.look-next .nx-tabs > button:focus-visible { outline:2px solid var(--accent); outline-offset:-4px; border-radius:6px; }
+
+/* KPI tiles. */
+.look-next .kpis { grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin:0 0 16px; }
+/* Coverage has seven figures (ManageEngine added two): narrower
+   tiles keep them on one row on a laptop screen instead of one left alone. */
+.look-next .kpis.kpis-many { grid-template-columns:repeat(auto-fit, minmax(156px, 1fr)); }
+/* Sized by how many tiles there are, so none is left alone on a row at 1280
+   (not 4+1, 5+5+1 or 3+1). Up to six sit on one row; more split
+   into two even rows. Below 1100px the auto-fit rules above take over. */
+@media (min-width:1100px) {
+  .look-next:not(.nx-panel-open) .kpis:has(> .kpi:nth-child(4):last-child) { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+  .look-next:not(.nx-panel-open) .kpis:has(> .kpi:nth-child(5):last-child) { grid-template-columns:repeat(5, minmax(0, 1fr)); }
+  .look-next:not(.nx-panel-open) .kpis:has(> .kpi:nth-child(6):last-child) { grid-template-columns:repeat(6, minmax(0, 1fr)); }
+  .look-next:not(.nx-panel-open) .kpis:has(> .kpi:nth-child(7):last-child),
+  .look-next:not(.nx-panel-open) .kpis:has(> .kpi:nth-child(8):last-child) { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+  .look-next:not(.nx-panel-open) .kpis:has(> .kpi:nth-child(9):last-child),
+  .look-next:not(.nx-panel-open) .kpis:has(> .kpi:nth-child(10):last-child) { grid-template-columns:repeat(5, minmax(0, 1fr)); }
+  .look-next:not(.nx-panel-open) .kpis:has(> .kpi:nth-child(11):last-child),
+  .look-next:not(.nx-panel-open) .kpis:has(> .kpi:nth-child(12):last-child) { grid-template-columns:repeat(6, minmax(0, 1fr)); }
+}
+.look-next .kpi { display:flex; flex-direction:column; gap:6px; padding:18px 20px 16px; min-width:0;
+  background:var(--panel); border:1px solid var(--rule); border-radius:var(--radius); }
+.look-next .kpi .klab { font:500 13.5px/1.3 var(--f-ui); letter-spacing:0; text-transform:none; color:var(--ink-2); }
+.look-next .kpi .kfig { font-family:var(--f-ui); font-size:30px; font-weight:700; letter-spacing:-.02em;
+  line-height:1.1; font-variant-numeric:tabular-nums; }
+.look-next .kpi .kfig.pending { font-size:22px; }
+.look-next .kpi .knote { font:400 12.5px/1.45 var(--f-ui); letter-spacing:0; text-transform:none; color:var(--ink-3); }
+.look-next a.kpi:hover, .look-next .kpi.clickable:hover { border-color:var(--rule-2); background:var(--panel-2); }
+
+/* Tiles become cards. */
+.look-next .tile { background:var(--panel); border:1px solid var(--rule); border-radius:var(--radius); padding:16px 20px 20px; }
+.look-next .tile-head { align-items:center; gap:8px 12px; margin-bottom:14px; }
+.look-next .tile-head h2 { font:600 16px/1.3 var(--f-ui); letter-spacing:-.005em; text-transform:none; color:var(--ink); }
+.look-next .tile-note { font:400 13px/1.4 var(--f-ui); letter-spacing:0; text-transform:none; color:var(--ink-3); }
+.look-next .tile-note.is-stale { color:var(--warn, #E0A33F); }
+
+/* The filter bar: search, segmented groups, dropdowns. */
+.look-next .vmbar { gap:10px 12px; padding:0 0 16px; }
+.look-next .tglabel, .look-next .flabel { font:500 12.5px/1 var(--f-ui) !important; letter-spacing:0 !important;
+  text-transform:none !important; color:var(--ink-3) !important; }
+.look-next .nx-seg .btn { height:30px; min-height:0; padding:0 12px; border:0; border-radius:6px; background:transparent;
+  color:var(--ink-2); font:500 13px/1 var(--f-ui); letter-spacing:0; text-transform:none; }
+.look-next .nx-seg .btn:hover:not(:disabled) { color:var(--ink); background:var(--panel-2); border-color:transparent; }
+.look-next .nx-seg .btn[aria-pressed="true"] { background:var(--panel-2); color:var(--ink); border-color:transparent;
+  box-shadow:inset 0 0 0 1px var(--rule-2); }
+.look-next .nx-seg .btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.look-next .searchbox input { height:36px; padding:0 30px 0 12px; border-radius:8px; border:1px solid var(--rule-2);
+  background:transparent; font:400 13.5px/1 var(--f-ui); letter-spacing:0; color:var(--ink); }
+.look-next .searchbox input:focus { border-color:var(--accent-dim); background:var(--plane); }
+.look-next .vmsel { height:36px; padding:0 32px 0 12px; border-radius:8px; border:1px solid var(--rule-2);
+  background-color:transparent; font:500 13.5px/1 var(--f-ui); letter-spacing:0; color:var(--ink); }
+.look-next .vmsel:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.look-next .vmbar label, .look-next .tile-head label { min-height:36px; border-radius:8px; font:500 13px/1 var(--f-ui);
+  letter-spacing:0; text-transform:none; color:var(--ink-2); }
+
+/* Buttons that stayed .btn (in cards and bars): outlined, quiet. */
+.look-next .btn:hover:not(:disabled) { border-color:var(--rule-2); color:var(--ink); background:var(--panel-2); }
+.look-next .btn-quiet { border-color:transparent; color:var(--accent); }
+.look-next .vmore { font:400 13px/1.4 var(--f-ui); letter-spacing:0; color:var(--ink-3); }
+
+/* The .vt tables. */
+/* The header line is an inset shadow, not a border: a sticky header cell in a
+   border-collapse table loses its border in Chrome as soon as it sticks. */
+.look-next table.vt th { background:var(--panel); padding:10px 10px 10px 0; border-bottom:0; box-shadow:inset 0 -1px 0 var(--rule-2);
+  font:600 12.5px/1.3 var(--f-ui); letter-spacing:0; text-transform:none; color:var(--ink-2); }
+.look-next table.vt td { padding:12px 10px 12px 0; font-family:var(--f-ui); font-size:13.5px; border-bottom:1px solid var(--rule); }
+.look-next table.vt td.num, .look-next table.vt th.num { font-family:var(--f-ui); font-variant-numeric:tabular-nums; }
+.look-next table.vt th:first-child, .look-next table.vt td:first-child { padding-left:12px; }
+.look-next table.vt tbody tr.clickable:hover { background:rgba(255,255,255,.03); }
+.look-next table.vt .cnt { font-family:var(--f-ui); font-size:13px; }
+.look-next table.vt .vmono, .look-next .vmono { font-size:12px; }
+.look-next .nx-compact table.vt td { padding-top:6px; padding-bottom:6px; font-size:13px; }
+.look-next .nx-compact table.vt th { padding-top:7px; padding-bottom:7px; }
+.look-next .vflag { font-family:var(--f-ui); font-size:11.5px; letter-spacing:.01em; text-transform:none; font-weight:600;
+  border-radius:10px; padding:2px 8px; }
+/* A flag that does something (Patching's build chip): same look, a pointer
+   and a focus ring. Rows that open something (Patching's By patch). */
+.look-next .vflag-btn { cursor:pointer; border-style:solid; background:transparent; }
+.look-next .vflag-btn:hover { border-color:var(--accent); color:var(--ink); }
+.look-next .vflag-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.look-next tr.vrow-click { cursor:pointer; }
+.look-next tr.vrow-click:hover td { background:rgba(255,255,255,.035); }
+.look-next tr.vrow-click:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.look-next .sev { font-family:var(--f-ui); letter-spacing:.01em; border-radius:10px; }
+
+/* Notes and the About button (vm.js pageInfo). */
+.look-next .vnote { font:400 13px/1.55 var(--f-ui); letter-spacing:0; border-radius:8px; }
+.look-next .infobtn { min-height:30px; padding:0 11px; border-radius:8px; border-color:var(--rule-2);
+  font:500 12.5px/1 var(--f-ui); letter-spacing:0; text-transform:none; color:var(--ink-2); }
+.look-next .infobtn .iage { font-size:12px; letter-spacing:0; }
+.look-next .infopop { border-radius:8px; border:1px solid var(--rule-2); background:#121417;
+  font:400 13px/1.6 var(--f-ui); letter-spacing:0; color:var(--ink-2); padding:13px 15px; }
+.look-next .infopop .ikey { font:500 11px/1 var(--f-ui); letter-spacing:.04em; }
+.look-next .loading { font-family:var(--f-ui); letter-spacing:.02em; text-transform:none; }
+.look-next .nx-moved .vtwrap { max-height:none !important; }
+.look-next .repgrid { gap:16px; }
+.look-next .risktrack { width:56px; border-radius:3px; }
+.look-next .nx-sub .vmono { font:inherit; color:inherit; letter-spacing:0; }
+/* A row of tabs with a control at its far end (Sweeps: lenses, then the
+   Findings | Solutions switch). The tabs' underline runs the full row. */
+.look-next .nx-tabrow { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 20px;
+  border-bottom:1px solid var(--rule); }
+.look-next .nx-tabrow .nx-tabs { margin:0 auto 0 0; border-bottom:0; }
+.look-next .nx-tabrow .nx-seg { margin-bottom:6px; }
+.look-next .nx-tabrow > .tglabel { margin-bottom:6px; }
+.look-next .nx-actions .tglabel { white-space:nowrap; }
+.look-next .tile-head label.vmono { font:500 13px/1 var(--f-ui); color:var(--ink-2); letter-spacing:0; }
+.look-next .nx-tabs .nx-tabgroup { display:flex; align-items:center; height:44px; padding:0 6px 0 14px;
+  font:600 11px/1 var(--f-ui); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .nx-tabs .nx-tabgroup:first-child { padding-left:2px; }
+.look-next .nx-tabs .nx-tabgroup:not(:first-child) { margin-left:14px; border-left:1px solid var(--rule); padding-left:20px; }
+/* Software's six grouped tabs wrapped onto two rows at 1280. */
+@media (max-width:1440px) {
+  .look-next .nx-tabs > button { padding:0 11px; }
+  .look-next .nx-tabs .nx-tabgroup:not(:first-child) { margin-left:8px; padding-left:12px; }
+}
+.look-next .viewsub.nx-sub { margin:6px 0 0; max-width:110ch; font-size:13.5px; line-height:1.55; }
+.look-next .viewsub.nx-sub b { color:var(--ink-2); font-weight:600; }
+.look-next .nx-fgroup { display:inline-flex; align-items:center; gap:8px; flex-wrap:nowrap; }
+.look-next .nx-fgroup > .tglabel, .look-next .nx-fgroup > .flabel { margin-left:0 !important; }
+/* KEV banner icons (_look.html kev_banner). */
+.look-next .nx-kev-ico, .look-next .nx-kev-ok { display:inline-flex; flex:none; }
+.look-next .nx-kev-ico[hidden], .look-next .nx-kev-ok[hidden] { display:none; }
+.look-next .nx-kev-ico .ico { color:var(--bad); }
+.look-next .nx-kev-ok .ico { color:var(--good); }
+.look-next .nx-alert.unknown .nx-kev-ico .ico { color:var(--ink-3); }
+.look-next .nx-select.labelled select { padding-left:var(--lab, 98px); }
+
+/* ======================================================================
+   THREAT-INTEL PAGES' PARTS (Wall, Intake, Analyst, Supply chain, AI
+   threats, Intel), restyled the same way: Inter for labels and body, mono
+   kept for identifiers (CVE ids, versions, hashes, code).
+   ====================================================================== */
+.look-next .filters { display:flex; align-items:center; gap:10px 14px; flex-wrap:wrap; padding:0 0 16px; }
+.look-next .filters[hidden] { display:none; }
+.look-next .filters .nx-seg button { height:30px; padding:0 12px; border:0; border-radius:6px; background:transparent;
+  color:var(--ink-2); font:500 13px/1 var(--f-ui); letter-spacing:0; text-transform:none; }
+.look-next .filters .nx-seg button:hover { color:var(--ink); background:var(--panel-2); }
+.look-next .filters .nx-seg button[aria-pressed="true"] { background:var(--panel-2); color:var(--ink);
+  box-shadow:inset 0 0 0 1px var(--rule-2); border-color:transparent; }
+.look-next .filters button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.look-next .cols { gap:16px; }
+.look-next .side { gap:16px; }
+
+/* Tables of the threat-intel pages. */
+.look-next table.grid th, .look-next table.threats thead th { font:600 12.5px/1.3 var(--f-ui); letter-spacing:0;
+  text-transform:none; color:var(--ink-2); padding:10px; border-bottom:1px solid var(--rule-2); background:var(--panel); }
+.look-next table.grid td, .look-next table.threats td { font-family:var(--f-ui); font-size:13.5px; padding:11px 10px;
+  border-bottom:1px solid var(--rule); }
+.look-next table.grid th:first-child, .look-next table.grid td:first-child,
+.look-next table.threats th:first-child, .look-next table.threats td:first-child { padding-left:12px; }
+.look-next .nx-compact table.grid td, .look-next .nx-compact table.threats td { padding-top:6px; padding-bottom:6px; font-size:13px; }
+.look-next .ghead > * { font:600 12.5px/1.3 var(--f-ui); letter-spacing:0; text-transform:none; color:var(--ink-2); }
+.look-next .tablewrap { border-radius:6px; }
+
+/* Labels that were small-caps mono. */
+.look-next .chip { font-family:var(--f-ui); font-size:11.5px; font-weight:600; letter-spacing:.01em; text-transform:none; border-radius:10px; }
+.look-next .axlab { font-family:var(--f-ui); font-size:11.5px; letter-spacing:0; }
+.look-next .statval { font-family:var(--f-ui); letter-spacing:0; }
+.look-next .qmeta { font-family:var(--f-ui); font-size:12.5px; letter-spacing:0; text-transform:none; }
+.look-next .closure span { font-family:var(--f-ui); font-size:12px; letter-spacing:0; text-transform:none; }
+.look-next .plane .plab { font-family:var(--f-ui); font-size:12.5px; letter-spacing:0; text-transform:none; }
+.look-next .caughtrow .cr { font-family:var(--f-ui); font-size:12px; letter-spacing:.01em; text-transform:none; }
+.look-next .droprow .dr { font-family:var(--f-ui); font-size:12px; letter-spacing:.01em; text-transform:none; }
+.look-next .refrow .rm { font-family:var(--f-ui); font-size:12px; letter-spacing:.01em; text-transform:none; }
+.look-next .widenbtn { font:500 12.5px/1 var(--f-ui); letter-spacing:0; text-transform:none; border-radius:8px; }
+.look-next .filters .flabel { font:500 12.5px/1 var(--f-ui); letter-spacing:0; text-transform:none; color:var(--ink-3); }
+.look-next .tprod { font-family:var(--f-ui); letter-spacing:0; text-transform:none; }
+.look-next .plane-tag { font-family:var(--f-ui); font-size:11.5px; letter-spacing:.01em; text-transform:none; }
+.look-next .state-tag { font-family:var(--f-ui); font-size:11.5px; letter-spacing:.01em; text-transform:none; }
+.look-next .srcchip { font-family:var(--f-ui); font-size:11.5px; letter-spacing:.01em; text-transform:none; }
+.look-next .cliptoggle { font-family:var(--f-ui); font-size:12.5px; letter-spacing:0; text-transform:none; }
+.look-next .dlabel { font-family:var(--f-ui); font-size:12px; letter-spacing:.02em; text-transform:none; }
+.look-next .muted-strip .mlabel { font-family:var(--f-ui); font-size:12.5px; letter-spacing:0; text-transform:none; }
+.look-next .gnote { font-family:var(--f-ui); font-size:12.5px; letter-spacing:0; text-transform:none; }
+.look-next .advisory-note { font-family:var(--f-ui); font-size:12.5px; letter-spacing:0; text-transform:none; }
+.look-next .assethead { font-family:var(--f-ui); font-size:12.5px; letter-spacing:0; text-transform:none; }
+.look-next .ar-cov { font-family:var(--f-ui); letter-spacing:0; text-transform:none; }
+.look-next .dwho { font-family:var(--f-ui); letter-spacing:0; text-transform:none; }
+
+/* Body text and the big numbers. */
+.look-next .herosub { font-family:var(--f-ui); color:var(--ink-3); line-height:1.6; }
+.look-next .herosub b { color:var(--ink-2); }
+.look-next .hero { font-family:var(--f-ui); font-weight:700; letter-spacing:-.02em; }
+.look-next .prompt { font-family:var(--f-ui); color:var(--ink-3); }
+.look-next .wallgrid { gap:16px; }
+
+/* Collection (freshness.html) and AI chat (chat.html): their own parts. */
+.look-next .fx-kicker, .look-next .fx-loghead, .look-next .fx-group, .look-next .fx-tag,
+.look-next .fx-st-go, .look-next .fx-details > summary, .look-next .fx-details h3 {
+  font-family:var(--f-ui); letter-spacing:.01em; text-transform:none; }
+.look-next .fx-details > summary { font-size:14px; font-weight:600; color:var(--ink); }
+.look-next .fx-details h3 { font-size:14px; font-weight:600; color:var(--ink); }
+.look-next .fx-note { font-family:var(--f-ui); font-size:13px; line-height:1.6; letter-spacing:0; }
+/* The Rapid7 estate gate's refusal keeps its red edge over the tile's border. */
+.look-next .tile.fx-estate { border-left:3px solid var(--bad); }
+.look-next .fx-big { height:40px; padding:0 18px; }
+.look-next .fx-panel .btn-primary { background:var(--ink); border-color:var(--ink); color:var(--on-ink); }
+.look-next .fx-panel .btn-primary:hover:not(:disabled) { background:#D8DDE1; color:var(--on-ink); }
+.look-next .cx-status, .look-next .cx-about > summary, .look-next .cx-hint, .look-next .cx-meta > summary {
+  font-family:var(--f-ui); letter-spacing:.01em; text-transform:none; }
+.look-next .cx-status, .look-next .cx-hint { font-size:12.5px; }
+.look-next .cx-said { border-radius:12px; }
+.look-next .cx-box { border-radius:12px; }
+/* AI chat: the rail's parts as boxes, as the drawers have them, and
+   the ways to start as a grid of cards under the question box. */
+.look-next .cx { grid-template-columns:272px minmax(0, 1fr); gap:0 32px; }
+.look-next .cx-rail { display:grid; align-content:start; gap:12px; min-height:0; padding:0; border-right:0; }
+.look-next .cx-card { padding:14px 16px; border:1px solid var(--rule); border-radius:10px; background:var(--panel); }
+.look-next .cx-cardh { margin:0 0 6px; font:600 14px/1.3 var(--f-ui); color:var(--ink); }
+.look-next .cx-rail .cx-status { margin:0; color:var(--ink-3); }
+.look-next .cx-hist { list-style:none; margin:10px -8px 0; padding:0; display:grid; gap:2px; max-height:40vh; overflow:auto; }
+.look-next .cx-hist:empty { display:none; }
+.look-next .cx-hist button { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  width:100%; padding:6px 8px; border:0; border-radius:6px; background:transparent; cursor:pointer; text-align:left;
+  font:500 12.5px/1.4 var(--f-ui); color:var(--ink-2); }
+.look-next .cx-hist button:hover { background:var(--panel-2); color:var(--ink); }
+.look-next .cx-hist button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.look-next .cx-about > summary { display:flex; align-items:center; justify-content:space-between; width:100%;
+  list-style:none; font-size:14px; font-weight:600; letter-spacing:0; color:var(--ink); }
+.look-next .cx-about > summary::-webkit-details-marker { display:none; }
+.look-next .cx-about > summary::after { content:""; width:7px; height:7px; margin:-3px 4px 0 0;
+  border-right:1.5px solid var(--ink-3); border-bottom:1.5px solid var(--ink-3); transform:rotate(45deg); }
+.look-next .cx-about[open] > summary::after { margin-top:3px; transform:rotate(-135deg); }
+.look-next .cx-about > summary:focus-visible { outline:2px solid var(--accent); outline-offset:4px; border-radius:4px; }
+.look-next .cx-about ul { margin:12px 0 0; padding:0; list-style:none; gap:10px; font-size:13px; }
+.look-next .cx-about li { position:relative; padding-left:15px; }
+.look-next .cx-about li::before { content:""; position:absolute; left:1px; top:.62em; width:5px; height:5px;
+  border-radius:50%; background:var(--accent-dim); }
+.look-next .cx-starters { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin-top:22px; }
+.look-next .cx-starters[hidden] { display:none; }
+.look-next .cx-chip { display:flex; align-items:center; min-height:48px; padding:12px 14px; border-radius:10px;
+  border:1px solid var(--rule); background:var(--panel); text-align:left;
+  font:500 13px/1.4 var(--f-ui); color:var(--ink-2); }
+.look-next .cx-chip:hover { border-color:var(--accent-dim); background:var(--panel-2); color:var(--ink); }
+.look-next .cx-chip:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media (max-width:1100px) {
+  .look-next .cx { grid-template-columns:minmax(0, 1fr); }
+  .look-next .cx-rail { grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); padding-bottom:16px; border-bottom:0; }
+}
+/* On a phone the question box comes first; the rail's cards follow it. */
+@media (max-width:640px) {
+  .look-next .cx-starters { grid-template-columns:minmax(0, 1fr); }
+  .look-next .cx-rail { order:2; padding-top:16px; }
+}
+/* AI threats' vectors: the verdict's reason beside its chip, in a
+   column wide enough to hold it on a line or two. */
+.look-next table.aivec { table-layout:fixed; }
+.look-next .aivec .c-vec { width:19%; }
+.look-next .aivec .c-when { width:150px; }
+.look-next .aivec td.vmono { white-space:normal; }
+.look-next .aivec .c-applies { width:30%; }
+.look-next .aiverdict { display:flex; align-items:baseline; gap:8px; font-size:13px; line-height:1.45; color:var(--ink-2); }
+.look-next .aiverdict .chip { flex:none; }
+.look-next .aiapplies .src { display:inline-block; margin-top:6px; font-size:12.5px; }
+@media (max-width:900px) { .look-next table.aivec { table-layout:auto; } }
+/* Intake's advisory feeds: a wired feed names itself under its chip; the
+   "No feed" chip carries the warning, so the vendor's name stays plain. */
+.look-next .feednote { margin-top:4px; font-size:12.5px; line-height:1.45; color:var(--ink-3); }
+.look-next tr.norow td.vname { color:var(--ink); }
+/* wall.js clip(): each list's collapsed height was set for the old, denser rows.
+   Rows here are about a third taller, so the same height cut the last row in
+   half; scaled, the same number of rows shows before "Show all". */
+.look-next .clip.collapsed { max-height:calc(var(--clip-height, 320px) * 1.35); }
+.look-next .cliptoggle { border-radius:8px; padding:6px 12px; }
+
+/* ======================================================================
+   IN FOCUS: an opened item is brought into focus. A table
+   row's detail opens in the pop-out panel below; Analyst's product groups
+   still open in place, as one raised card with a teal edge down its left.
+   ====================================================================== */
+
+/* Analyst: an opened product group and its findings. */
+.look-next .gitem.open { background:var(--panel-2); box-shadow:inset 3px 0 0 var(--accent);
+  border-bottom:1px solid var(--rule-2); }
+.look-next .gitem.open .grow { background:transparent; }
+.look-next .gitem.open .grow:hover { background:rgba(255,255,255,.03); }
+.look-next .gitem.open .grow .pname { color:var(--ink); font-weight:600; }
+.look-next .gitem.open .subrow { border-top-color:var(--rule); }
+.look-next .gitem.open .subrow:hover { background:rgba(255,255,255,.04); }
+.look-next .subrow[aria-selected="true"] { background:rgba(79,190,198,.10); }
+
+/* VM tables: the opened row (Sweeps findings and fixes, Software register) and
+   its detail row. */
+.look-next table.vt tbody tr.vrow.open > td, .look-next table.vt tbody tr.vrow.open:hover > td {
+  background:rgba(79,190,198,.16); }
+.look-next table.vt tbody tr.vrow.open > td:first-child { box-shadow:inset 3px 0 0 var(--accent); }
+.look-next table.vt tbody tr.vrow.open .vhost, .look-next table.vt tbody tr.vrow.open .vr-title { color:var(--ink); }
+/* The pop-out panel: a box beside the table holding the drill-down data, as
+   the Rapid7 console does it. The page still draws the detail in a row under the
+   one opened; that row takes no room, and its .vpanel is lifted out to a fixed
+   panel on the right. The page narrows to make room, as the reference does,
+   so the selected row stays in view beside its detail. look.js adds the
+   panel's header (title, the row's numbers, close). */
+/* 40vw: at 1600px the page keeps its four KPI tiles on one row beside it. */
+body.look-next { --panel-w:min(640px, 40vw); }
+.look-next.nx-panel-open .nx-main, .look-next.nx-panel-open .footnote { margin-right:var(--panel-w); }
+.look-next table.vt tr.vdetail > td { padding:0; border:0; height:0; background:none; box-shadow:none; }
+.look-next tr.vdetail .vpanel { position:fixed; z-index:38; top:var(--top-h); right:0; bottom:0; width:var(--panel-w);
+  overflow-y:auto; padding:0 24px 28px; background:var(--panel); border:0; border-left:1px solid var(--rule-2);
+  box-shadow:-24px 0 60px rgba(0,0,0,.45); }
+.look-next.nx-panel-entering tr.vdetail .vpanel { animation:nxslide .18s ease; }
+@keyframes nxslide { from { transform:translateX(28px); opacity:0; } to { transform:none; opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .look-next tr.vdetail .vpanel { animation:none; } }
+/* Below 1700px the page's tables no longer fit beside it (Sweeps lost its last
+   column at 1600, most of them at 1280): there the panel lies over the page
+   instead of pushing it. */
+@media (max-width:1700px) {
+  body.look-next { --panel-w:min(620px, 100vw); }
+  .look-next.nx-panel-open .nx-main, .look-next.nx-panel-open .footnote { margin-right:0; }
+}
+/* Laid out as the KEV drawer, so the two read the same and neither looks
+   cramped: the title, the row's
+   numbers as figures in boxes, then each part of the detail in a box of its
+   own with a sentence-case title and its count. Only the title row stays put. */
+.look-next .nx-panelhead { position:sticky; top:0; z-index:3; margin:0 -24px; padding:20px 24px 12px;
+  background:var(--panel); border-bottom:1px solid transparent; }
+.look-next .nx-panelhead.stuck { border-bottom-color:var(--rule); }
+.look-next .nx-panelhead-top { display:flex; align-items:flex-start; gap:12px; }
+/* Rapid7's fix titles run to hundreds of characters; three lines here, the
+   whole title on hover and in the row. */
+.look-next .nx-panelhead h2 { flex:1; min-width:0; margin:2px 0 0; font:600 20px/1.3 var(--f-ui); letter-spacing:-.01em;
+  color:var(--ink); display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; line-clamp:3; overflow:hidden; }
+.look-next .nx-panelfig { margin:0 0 4px; }
+.look-next .nx-panelmeta { margin:0; font-size:13.5px; color:var(--ink-3); }
+.look-next .nx-panelstats { margin:16px 0 0; }
+.look-next .nx-panelstats dd { font-size:24px; }
+/* A word stays whole on its line ("unreviewed" broke as "unreview / ed"); the
+   whole of it is in the row beside the panel if a long one is cut. */
+.look-next .nx-panelstats dd.txt { padding-top:4px; font-size:16px; line-height:1.4; letter-spacing:-.005em;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.look-next tr.vdetail .vpanel table th { top:0; }
+.look-next .vpanel-note { font-family:var(--f-ui); font-size:12.5px; }
+.look-next .vpanel .dsec .vpanel-note { font-size:13px; line-height:1.5; color:var(--ink-3); }
+.look-next .vpanel .dsec .vpanel-note + * { margin-top:10px; }
+
+/* Inside, flat: a label over plain text, the panel's views as underline tabs
+   (Hosts / Findings / CVEs, By asset / Distinct locations), the list on the
+   card itself. */
+.look-next .vdetail .vr-fix { background:none; border:0; padding:0; margin:0 0 14px; font-size:13.5px; color:var(--ink-2); }
+.look-next .vdetail .vr-fix .fl { margin-bottom:4px; }
+.look-next .vpanel-bar { gap:4px 20px; margin:0 0 10px; border-bottom:1px solid var(--rule-2); align-items:flex-end; }
+.look-next .vpanel-bar .btn[aria-pressed] { height:34px; min-height:0; margin-bottom:-1px; padding:0 2px; border:0;
+  border-bottom:2px solid transparent; border-radius:0; background:transparent; color:var(--ink-3);
+  font:600 13px/1 var(--f-ui); letter-spacing:0; text-transform:none; }
+.look-next .vpanel-bar .btn[aria-pressed]:hover:not(:disabled) { color:var(--ink); background:transparent; }
+.look-next .vpanel-bar .btn[aria-pressed="true"] { color:var(--ink); background:transparent; border-color:transparent;
+  border-bottom-color:var(--accent); }
+.look-next .vpanel-bar .btn:not([aria-pressed]) { min-height:30px; margin-bottom:6px; padding:0 12px; border-radius:6px;
+  font:500 12.5px/1 var(--f-ui); letter-spacing:0; text-transform:none; }
+.look-next .vpanel-bar .vasset-filter { margin-bottom:6px; }
+.look-next .vdetail [data-glist] > *, .look-next .vdetail .vgrid { border:0; background:none; }
+.look-next .vdetail .vgrid { padding:4px 0; }
+.look-next .vdetail .vgrid > span, .look-next .vdetail .vgrid > a { font-size:12.5px; }
+.look-next .vdetail table th { background:var(--panel-2); }
+
+/* A row whose detail opened in the side drawer (Exposure, Analyst flat view). */
+.look-next table tbody tr[aria-selected="true"] > td { background:var(--panel-2); }
+.look-next table tbody tr[aria-selected="true"] > td:first-child { box-shadow:inset 3px 0 0 var(--accent); }
+
+/* The side drawer ("pop-out box"): a panel over the page, a clear title and
+   close, each section its own box, and a strip of its sections to jump between
+   (look.js nxDrawerNav). Every section stays on the page. */
+.look-next .drawer { top:var(--top-h); width:var(--panel-w, min(620px, 100%)); background:var(--panel); border-left:1px solid var(--rule-2);
+  padding:22px 26px 40px; box-shadow:-28px 0 70px rgba(0,0,0,.55); }
+.look-next .drawer h3 { font-size:22px; font-weight:600; letter-spacing:-.015em; line-height:1.25; }
+.look-next .dclose { height:32px; padding:0 12px; font-family:var(--f-ui); font-size:12.5px; letter-spacing:0;
+  text-transform:none; border-radius:8px; }
+.look-next .dl dt { font:600 11px/1.3 var(--f-ui); letter-spacing:.07em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .dl dd { font-size:13.5px; }
+.look-next .dsec { margin-top:14px; padding:14px 16px; border:1px solid var(--rule); border-radius:10px;
+  background:var(--panel-2); scroll-margin-top:64px; }
+.look-next .dsec h4 { font:700 11.5px/1.3 var(--f-ui); letter-spacing:.07em; text-transform:uppercase; color:var(--ink-2);
+  margin:0 0 10px; }
+.look-next .scrim.open { background:rgba(8,9,10,.55); }
+.look-next .nx-dnav { position:sticky; top:-22px; z-index:3; display:flex; gap:6px; flex-wrap:wrap;
+  margin:14px -26px 0; padding:10px 26px; background:var(--panel); border-bottom:1px solid var(--rule); }
+.look-next .nx-dnav button { flex:none; height:28px; padding:0 12px; border-radius:14px; border:1px solid var(--rule-2);
+  background:transparent; color:var(--ink-2); font:500 12.5px/1 var(--f-ui); cursor:pointer; white-space:nowrap; }
+.look-next .nx-dnav button:hover { color:var(--ink); background:var(--panel-2); }
+.look-next .nx-dnav button[aria-current="true"] { background:var(--accent-bg); border-color:var(--accent-dim); color:var(--ink); }
+.look-next .nx-dnav button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+/* The KEV banner's CVE drawer (look.js nxCveDrawer), laid out as the pop-out
+   panels are: tags and a title, the two ways on, a row of figures, then
+   tables. Sentence-case section titles with their count, as Rapid7 titles its
+   panels; the small capitals are kept for labels only. */
+.look-next .nx-cvtags { display:flex; align-items:center; gap:6px; }
+.look-next .nx-cvtags #dclose { margin:-4px -8px 0 auto; }
+.look-next .nx-cvd h3 { margin:12px 0 0; font:600 24px/1.2 var(--f-ui); letter-spacing:-.015em; color:var(--ink);
+  font-variant-numeric:tabular-nums; }
+.look-next .nx-cvmeta { margin:6px 0 0; font-size:13.5px; color:var(--ink-3); }
+.look-next .nx-cvmeta b { color:var(--ink); font-weight:600; }
+.look-next .nx-cvactions { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+.look-next .nx-cvactions .nx-btn { height:36px; padding:0 14px; font-size:13px; text-decoration:none; }
+.look-next .nx-cvactions .nx-btn:not(.nx-btn-primary) { color:var(--ink); }
+.look-next .nx-cvstats { display:grid; grid-template-columns:repeat(auto-fit, minmax(104px, 1fr)); gap:10px; margin:18px 0 0; }
+.look-next .nx-cvstats > div { min-width:0; padding:12px 14px; border:1px solid var(--rule); border-radius:10px; background:var(--panel-2); }
+.look-next .nx-cvstats > div.lead { border-color:var(--accent-dim); }
+.look-next .nx-cvstats dt, .look-next .nx-cvlabel, .look-next .nx-dhead {
+  font:600 11px/1.2 var(--f-ui); letter-spacing:.07em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .nx-cvstats dt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.look-next .nx-cvstats dd { margin:6px 0 0; font:600 26px/1.1 var(--f-ui); letter-spacing:-.02em; color:var(--ink);
+  font-variant-numeric:tabular-nums; }
+.look-next .nx-cvstats dd span { margin-left:5px; font-size:13px; font-weight:500; letter-spacing:0; color:var(--ink-3); }
+.look-next .nx-wait { font-style:normal; color:var(--ink-3); }
+/* The hosts take a few seconds: a turning ring says so plainly, where the
+   faint pulse of .loading did not. Still under reduced motion,
+   by style.css's rule; the words say it then. */
+.look-next .nx-loading { display:flex; align-items:center; gap:12px; padding:8px 0; animation:none;
+  font:500 13.5px/1.4 var(--f-ui); letter-spacing:0; text-transform:none; color:var(--ink-2); }
+.look-next .nx-spin { flex:none; width:20px; height:20px; border-radius:50%; border:2px solid var(--rule-2);
+  border-top-color:var(--accent); animation:nxspin .8s linear infinite; }
+.look-next .nx-cvd .dsec h4, .look-next .vpanel .dsec h4 { display:flex; align-items:center; gap:8px; margin:0 0 12px;
+  font:600 15px/1.3 var(--f-ui); letter-spacing:-.005em; text-transform:none; color:var(--ink); }
+.look-next .nx-cvd .dsec h4 span, .look-next .vpanel .dsec h4 span { padding:1px 8px; border-radius:10px;
+  border:1px solid var(--rule-2); background:var(--panel); font-size:12px; font-weight:600; color:var(--ink-2);
+  font-variant-numeric:tabular-nums; }
+.look-next .nx-cvlabel { margin:0; }
+/* Exposure drawer: server patching from ManageEngine. */
+.look-next .me-dsec h4 span:empty { display:none; }
+/* The section's notes ("not pulled yet", the footer) are sentences: wrap them. */
+.look-next #mebody > .vsub { white-space:normal; overflow:visible; }
+.look-next .me-meta { font-size:13px; color:var(--ink-2); margin:0 0 10px; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.look-next .me-list { list-style:none; margin:0 0 8px; padding:0; display:grid; gap:6px; }
+.look-next .me-list li { display:grid; grid-template-columns:auto minmax(0, 1fr); column-gap:8px; align-items:baseline; font-size:13px; }
+.look-next .me-list li > .vsub { grid-column:2; }
+.look-next .me-pname { color:var(--ink); overflow-wrap:anywhere; }
+.look-next .me-none { font-size:13px; color:var(--ink-2); }
+.look-next .nx-dline .nx-cvlabel { margin-right:6px; }
+.look-next .nx-dline { margin:0 0 10px; font-size:13.5px; line-height:1.45; color:var(--ink-2); }
+
+/* Why each host is counted: one bar, its parts named under it. The words
+   carry the meaning; the colours only tie each line to its part of the bar. */
+.look-next .nx-cvwhy .nx-cvlabel { margin-bottom:10px; }
+.look-next .nx-cvbar { display:flex; gap:2px; height:10px; border-radius:5px; overflow:hidden; background:var(--panel); }
+.look-next .nx-cvbar i { display:block; min-width:4px; }
+.look-next .nx-cvd .s-both { background:var(--accent); }
+.look-next .nx-cvd .s-version { background:#6F8FA0; }
+.look-next .nx-cvd .s-rapid7 { background:#C9A76B; }
+.look-next .nx-cvd .s-rapid7_unlisted { background:#A88550; }
+.look-next .nx-cvd .s-rapid7_elsewhere { background:#8A6E45; }
+.look-next .nx-cvlegend { margin:12px 0 0; padding:0; list-style:none; display:grid; gap:8px; }
+.look-next .nx-cvlegend li { display:grid; grid-template-columns:10px minmax(0,1fr) auto; align-items:baseline; gap:10px;
+  font-size:13.5px; line-height:1.4; color:var(--ink-2); }
+.look-next .nx-cvlegend li > i { width:10px; height:10px; border-radius:3px; align-self:center; }
+.look-next .nx-cvlegend em { font-style:normal; color:var(--ink-3); }
+.look-next .nx-cvlegend b { color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; }
+.look-next .nx-dnote { margin:12px 0 0; padding:8px 11px; border-left:3px solid var(--accent-dim); border-radius:0 6px 6px 0;
+  background:var(--panel); font-size:13px; line-height:1.45; color:var(--ink-2); }
+.look-next .nx-dnote.warn { border-left-color:var(--bad); }
+.look-next .nx-warn { color:#F08978; }
+
+/* The drawer's tables: rows on a grid, so a phone can fold them. */
+.look-next .nx-dtable { font-size:13.5px; }
+.look-next .nx-hrow, .look-next .nx-frow, .look-next .nx-prow { display:grid; gap:12px; padding:10px 0;
+  border-top:1px solid var(--rule); align-items:start; }
+.look-next .nx-hrow { grid-template-columns:minmax(0,1.2fr) minmax(0,1.3fr) 128px; }
+.look-next .nx-frow { grid-template-columns:minmax(0,1fr) 112px 52px; }
+.look-next .nx-prow { grid-template-columns:minmax(0,1fr) auto; }
+.look-next .nx-dtable > .nx-dhead { padding:0 0 8px; border-top:0; }
+.look-next .nx-hrows > .nx-hrow:first-child { border-top:1px solid var(--rule-2); }
+.look-next .nx-dtable .num { text-align:right; font-variant-numeric:tabular-nums; }
+.look-next .nx-prow .num b { display:block; font-size:18px; font-weight:600; color:var(--ink); }
+.look-next .nx-hname { display:block; font-weight:500; color:var(--ink); overflow-wrap:anywhere; }
+.look-next .nx-hdom { font-weight:400; color:var(--ink-3); }
+.look-next .nx-hsub { display:block; margin-top:2px; font-size:12px; line-height:1.4; color:var(--ink-3); }
+.look-next .nx-hver { display:block; font:500 12.5px/1.45 var(--f-mono); color:var(--accent); overflow-wrap:anywhere; }
+.look-next .nx-heol { display:block; margin-top:2px; font-size:12px; color:#F08978; }
+.look-next .nx-hev { display:flex; flex-wrap:wrap; gap:4px; justify-content:flex-end; }
+.look-next .nx-evtag { padding:2px 8px; border-radius:10px; font-size:11.5px; font-weight:600; white-space:nowrap;
+  background:var(--accent-bg); color:var(--accent); }
+.look-next .nx-evtag.r7 { background:rgba(201,167,107,.14); color:#D9BC86; }
+.look-next .nx-fnames { display:flex; flex-wrap:wrap; gap:6px; padding:0 0 12px; }
+.look-next .nx-hchip { padding:3px 9px; border-radius:12px; border:1px solid var(--rule-2); background:var(--panel);
+  font-size:12.5px; color:var(--ink); overflow-wrap:anywhere; }
+.look-next .nx-hchip small { font-size:11.5px; color:var(--ink-3); }
+.look-next .nx-hchip.warn { border-color:rgba(224,80,63,.55); }
+.look-next .nx-hchip.warn small { color:#F08978; }
+.look-next .nx-hchip.more { border-style:dashed; color:var(--ink-3); }
+
+/* Analyst's finding and Exposure's host, in the CVE drawer's layout
+   (analyst.html drawerHtml, vm/exposure.html openTriage). */
+.look-next .nx-cvd .nx-cvtags { flex-wrap:wrap; }
+.look-next .nx-cvd .nx-cvtags .chip { margin:0; }
+.look-next .nx-gap { margin-top:14px; }
+.look-next .nx-cvlabel.nx-gap { margin-bottom:8px; }
+.look-next .nx-dtext { margin:0; font-size:13.5px; line-height:1.55; color:var(--ink-2); }
+.look-next .nx-dtext.dim { font-size:13px; color:var(--ink-3); }
+.look-next .nx-cvlabel + .nx-dtext { margin-top:6px; }
+.look-next .nx-dtext + .nx-dnote { margin-top:12px; }
+.look-next .nx-facts .nx-erow { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:12px;
+  padding:8px 0; border-top:1px solid var(--rule); align-items:baseline; }
+.look-next .nx-facts .nx-erow:first-child { border-top:0; padding-top:0; }
+.look-next .nx-facts .nx-erow > :first-child { color:var(--ink-2); }
+.look-next .nx-facts .nx-erow > :last-child { text-align:right; color:var(--ink); overflow-wrap:anywhere; }
+.look-next .nx-facts .nx-eval { font:500 12.5px/1.45 var(--f-mono); font-variant-numeric:tabular-nums; }
+.look-next .nx-facts + .nx-dnote { margin-top:10px; }
+.look-next .nx-vers { display:flex; flex-wrap:wrap; gap:6px; }
+.look-next .nx-vers > span { padding:2px 9px; border-radius:10px; border:1px solid var(--rule-2); background:var(--panel);
+  font:500 12px/1.5 var(--f-mono); color:var(--ink); font-variant-numeric:tabular-nums; }
+.look-next .nx-vers + .nx-hsub { margin-top:8px; }
+.look-next .nx-cvd .linkrow { margin-top:8px; }
+.look-next .nx-cvd .dactions { margin-top:12px; }
+.look-next .nx-cvd .dsec .nx-btn { height:34px; margin-top:10px; padding:0 14px; font-size:13px; }
+.look-next .nx-srow { display:grid; gap:2px; padding:9px 0; border-top:1px solid var(--rule); }
+.look-next .nx-srow:first-child { border-top:0; padding-top:2px; }
+.look-next .nx-srow a { color:var(--ink); font-size:13.5px; font-weight:500; line-height:1.4; text-decoration:none; }
+.look-next .nx-srow a:hover { color:var(--accent); text-decoration:underline; }
+.look-next .nx-srow + .nx-hsub, .look-next .nx-dtable + .nx-hsub { margin-top:6px; }
+.look-next .nx-agrp { margin-top:16px; }
+.look-next .nx-agrphead { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0; }
+.look-next .nx-agrphead b { font-size:15px; font-weight:600; color:var(--ink); font-variant-numeric:tabular-nums; }
+.look-next .nx-agrp > .nx-hsub { margin:2px 0 4px; }
+.look-next .nx-agrp .nx-alist > .nx-arow:first-child { border-top:0; }
+/* A host's findings: the title and its severity, what and where, then the fix. */
+.look-next .nx-vrow { display:grid; gap:4px; padding:12px 0; border-top:1px solid var(--rule); }
+.look-next .nx-vlist > .nx-vrow:first-child { border-top:0; padding-top:4px; }
+.look-next .nx-vtop { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
+.look-next .nx-vtop .sev { flex:none; }
+.look-next .nx-vrow .nx-apaths { margin-top:4px; }
+.look-next .nx-vrow .vpath { font-size:12px; overflow-wrap:anywhere; }
+.look-next .nx-vfix { margin-top:6px; padding:8px 11px; border-left:3px solid var(--accent-dim); border-radius:0 6px 6px 0;
+  background:var(--panel); }
+.look-next .nx-vfix p { margin:4px 0 0; font-size:13px; line-height:1.5; color:var(--ink-2); overflow-wrap:anywhere; }
+/* A host's fixes (the drawer's Solutions view): the detail waits behind a disclosure. */
+.look-next .nx-dseg { margin:0 0 12px; }
+.look-next .nx-vtop .vflag { flex:none; }
+.look-next .nx-fixmore > summary { width:max-content; max-width:100%; margin-top:4px; cursor:pointer;
+  font-size:12.5px; font-weight:600; color:var(--accent); }
+.look-next .nx-fixmore > summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; border-radius:4px; }
+.look-next .nx-fixmore .vfix-steps { font-size:13px; line-height:1.5; color:var(--ink-2); overflow-wrap:anywhere; }
+.look-next .nx-fixlist { margin:8px 0 0; padding-left:18px; font-size:12.5px; line-height:1.45; color:var(--ink-2); }
+.look-next .nx-fixlist li { margin:3px 0; overflow-wrap:anywhere; }
+.look-next .nx-vlist + #fixcsv { margin-top:12px; }
+.look-next .nx-dnote + .nx-vlist, .look-next .nx-hsub + .nx-vlist { margin-top:10px; }
+@media (max-width:560px) {
+  .look-next .nx-cvstats { grid-template-columns:repeat(2, minmax(0,1fr)); }
+  .look-next .nx-hrow { grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; }
+  .look-next .nx-hrow > :first-child { grid-column:1 / -1; }
+  .look-next .nx-hrow.nx-dhead { display:none; }
+  .look-next .nx-hrows > .nx-hrow:first-child { border-top:0; }
+  .look-next .nx-frow { grid-template-columns:minmax(0,1fr) auto 36px; }
+}
+.look-next .drawer .ar-top .plane-tag { flex:none; }
+.look-next .nx-cvebtn { padding:0; border:0; background:none; color:var(--accent); font:500 12.5px/1.4 var(--f-mono);
+  cursor:pointer; text-align:left; }
+.look-next .nx-cvebtn:hover { text-decoration:underline; }
+.look-next .nx-cvebtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:3px; }
+.look-next #kev-body tbody tr { cursor:pointer; }
+.look-next #kev-body tbody tr:hover td { background:var(--panel-2); }
+/* The detail's own labels and filter field. */
+.look-next .vr-fix .fl { font:700 11px/1.3 var(--f-ui); letter-spacing:.07em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .vpanel input[type="search"], .look-next .vpanel input[type="text"], .look-next .vpanel input:not([type]) {
+  height:32px; padding:0 10px; border-radius:6px; border:1px solid var(--rule-2); background:var(--plane);
+  color:var(--ink); font:400 13px/1 var(--f-ui); letter-spacing:0; }
+.look-next .vpanel input:focus { outline:none; border-color:var(--accent-dim); }
+/* With the panel open the page is narrower: let the KPI tiles go slimmer
+   rather than drop the last one onto a row of its own. */
+.look-next.nx-panel-open .kpis { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:minmax(0, 1fr); }
+.look-next.nx-panel-open .kpi .kfig { font-size:26px; }
+.look-next .nx-panelclose { flex:none; margin:-2px -6px 0 0; }
+
+/* Inside the pop-out panel's boxes (Software's product, Sweeps' finding and
+   fix). The lists sit on the box itself, as the drawer's do. */
+.look-next .vpanel .dsec .vasset-scroll { border:0; border-radius:0; }
+.look-next .vpanel .dsec .vr-fix { margin:0; font-size:13.5px; line-height:1.5; color:var(--ink-2); }
+.look-next .vpanel .dsec .vpanel-bar { margin:-4px 0 12px; }
+/* A box's filter takes the line; the count and the export sit at its end. */
+.look-next .nx-ptools { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; margin:0 0 12px; }
+.look-next .nx-ptools .vasset-filter { flex:1 1 200px; min-width:0; max-width:none; }
+.look-next .nx-ptools .vcount { flex:0 1 auto; min-width:0; color:var(--ink-3); }
+.look-next .nx-ptools .vcount:first-child { flex:1 1 auto; }
+.look-next .nx-ptools .btn { flex:none; min-height:32px; padding:0 12px; border-radius:6px;
+  font:500 12.5px/1 var(--f-ui); letter-spacing:0; text-transform:none; }
+
+/* A list of hosts on a grid, as the drawer's: a path wraps under its host
+   instead of widening a table past the panel's edge. */
+.look-next .nx-alist { font-size:13.5px; }
+.look-next .nx-arow { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.85fr); gap:4px 16px; padding:10px 0;
+  border-top:1px solid var(--rule); align-items:start; }
+.look-next .nx-arow.n2 { grid-template-columns:minmax(0,1fr) auto; }
+.look-next .nx-alist .nx-dhead { padding:0 0 8px; border-top:0; }
+.look-next .nx-alist .num { text-align:right; font-variant-numeric:tabular-nums; }
+.look-next .nx-arow .va-path { display:block; margin-top:3px; font-size:12px; line-height:1.45; }
+.look-next .nx-arow .va-age { font:500 13px/1.4 var(--f-ui); }
+.look-next .nx-apaths { grid-column:1 / -1; display:grid; gap:3px; padding:6px 0 0 10px;
+  border-left:2px solid var(--rule-2); }
+.look-next .nx-apaths .va-path { margin-top:0; }
+.look-next .nx-alist .va-nopath { margin:0; padding:10px 0; border-top:1px solid var(--rule); }
+/* A fix's host names in the page face, as the drawer names hosts; package
+   names and CVE ids keep the mono. */
+.look-next .vpanel .dsec .vgrid:not(.vgrid-cve):not(.vgrid-pk) { grid-template-columns:repeat(auto-fill, minmax(156px, 1fr)); }
+.look-next .vpanel .dsec .vgrid:not(.vgrid-cve):not(.vgrid-pk) > span { font:500 13px/1.45 var(--f-ui); }
+
+/* Software: the versions in use as chips; the verdict's reason over the full
+   width, then one line per scope. */
+.look-next .swvers { display:flex; flex-wrap:wrap; gap:6px; }
+.look-next .swvers > span { padding:2px 9px; border-radius:10px; border:1px solid var(--rule-2); background:var(--panel);
+  font:500 12px/1.5 var(--f-mono); color:var(--ink-2); font-variant-numeric:tabular-nums; }
+.look-next .swreason-field { display:grid; gap:6px; }
+.look-next .swreason-label { font:600 11px/1.2 var(--f-ui); letter-spacing:.07em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .vpanel .swreason { width:100%; }
+.look-next .swscopes { display:grid; gap:8px; margin-top:16px; }
+.look-next .swpanel .swverdict { flex-wrap:wrap; gap:6px 10px; margin:0; }
+.look-next .swpanel .swverdict .tglabel { flex:0 0 96px; min-width:0; color:var(--ink-2); }
+.look-next .swpanel .swverdict .nx-seg .btn { height:28px; padding:0 11px; font-size:12.5px; text-transform:none; }
+.look-next .swpanel .swverdict .btn-quiet { height:28px; padding:0 8px; }
+.look-next .swpanel .swverdict .btn[data-verdict="acceptable"][aria-pressed="true"] { color:var(--good); }
+.look-next .swpanel .swverdict .btn[data-verdict="questionable"][aria-pressed="true"] { color:#D9BC86; }
+.look-next .swpanel .swverdict .btn[data-verdict="unwanted"][aria-pressed="true"] { color:#F08978; }
+.look-next .swdecided { flex:1 0 100%; max-width:none; padding-left:106px; font-size:12px; }
+.look-next .swpanel .vpanel-actions { margin:0; }
+.look-next .swpanel .swassets:not(:empty) { margin-top:0; }
+@media (max-width:560px) {
+  .look-next .swdecided { padding-left:0; }
+  .look-next .nx-arow { grid-template-columns:minmax(0,1fr); }
+  .look-next .nx-arow.n2 { grid-template-columns:minmax(0,1fr) auto; }
+  .look-next .nx-alist .nx-arow.nx-dhead:not(.n2) { display:none; }
+}
+
+
+/* ======================================================================
+   FIT FIXES
+   ====================================================================== */
+
+/* Software's verdict rows in the panel: label, three choices and "clear" on one line. */
+.look-next .swverdict { display:flex; align-items:center; gap:6px; flex-wrap:nowrap; }
+.look-next .swverdict .btn { height:30px; padding:0 10px; font-size:12.5px; white-space:nowrap; }
+.look-next .swverdict .tglabel { min-width:88px; }
+
+
+/* Two-column layouts stack where their tables stop fitting (Intake, Supply,
+   AI threats, Analyst at 1280), and a little earlier with the rail open. */
+@media (max-width:1400px) {
+  .look-next .cols.wide, .look-next .cols.split { grid-template-columns:minmax(0, 1fr); }
+  .look-next .cols.split > .splitter { display:none; }
+}
+@media (max-width:1700px) {
+  html[data-rail="open"] .look-next .nx-grid { grid-template-columns:minmax(0, 1fr); }
+  html[data-rail="open"] .look-next .cols.wide, html[data-rail="open"] .look-next .cols.split { grid-template-columns:minmax(0, 1fr); }
+  html[data-rail="open"] .look-next .cols.split > .splitter { display:none; }
+}
+
+/* Phones: no sideways scroll on the Wall. */
+.look-next .bars, .look-next .barrow, .look-next .barlab > span { min-width:0; }
+@media (max-width:600px) {
+  .look-next .caughtrow { grid-template-columns:1fr; gap:6px; }
+  .look-next .nx-tabs { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  .look-next .nx-seg { max-width:100%; overflow-x:auto; scrollbar-width:none; }
+}
+
+/* Phones: the rail is hidden behind the menu button in the top bar and lies
+   over the page when opened, rather than taking a sixth of the width. */
+.look-next .nx-menubtn { display:none; }
+@media (max-width:600px) {
+  .look-next .nx-menubtn { display:inline-grid; }
+  .look-next .nx-rail { transform:translateX(-100%); visibility:hidden; width:var(--rail-open);
+    transition:transform .18s ease, visibility 0s linear .18s; }
+  html[data-rail="open"] .look-next .nx-rail { transform:none; visibility:visible; transition:transform .18s ease;
+    box-shadow:12px 0 32px rgba(0,0,0,.5); }
+  html:not([data-rail="open"]) .look-next .nx-l { display:inline; }
+  html:not([data-rail="open"]) .look-next .nx-gl { display:block; }
+  .look-next .nx-link, .look-next .nx-railbtn, .look-next .nx-goto { justify-content:flex-start !important; padding:0 12px !important; }
+  .look-next .nx-main, .look-next .footnote { margin-left:0 !important; }
+}
+@media (max-width:600px) and (prefers-reduced-motion:reduce) { .look-next .nx-rail { transition:none; } }
+
+/* Trend lines: the round page dot instead of the stretched SVG circle. */
+.look-next .spark svg circle { display:none; }
+.look-next .spark-dot { display:block; position:absolute; width:8px; height:8px; margin:-4px 0 0 -4px;
+  border-radius:50%; box-shadow:0 0 0 2px var(--panel); pointer-events:none; }
+
+/* The last small-caps mono labels, in Inter like the rest. */
+.look-next .clock .ck-run { font-family:var(--f-ui); font-size:10.5px; letter-spacing:.02em; text-transform:none; }
+.look-next .plane .pnote { font-family:var(--f-ui); font-size:12px; letter-spacing:0; }
+.look-next .closure b { font-family:var(--f-ui); font-variant-numeric:tabular-nums; }
+.look-next .feedrow span.t { font-family:var(--f-ui); font-size:12px; letter-spacing:0; }
+.look-next .ovr { font-family:var(--f-ui); font-size:11.5px; letter-spacing:.02em; text-transform:none; border-radius:6px; }
+.look-next .tier { font-family:var(--f-ui); font-size:11.5px; white-space:nowrap; border-radius:10px; }
+.look-next div.vmono { font-family:var(--f-ui); font-size:12.5px; letter-spacing:0; }
+.look-next .muted-strip { background:transparent; border:0; border-left:2px solid var(--rule-2); border-radius:0; padding:4px 10px; }
+.look-next .muted-strip .mcount { margin-left:0; font-family:var(--f-ui); font-size:12.5px; }
+.look-next .vcount { font-family:var(--f-ui); font-size:11.5px; letter-spacing:.02em; text-transform:none; }
+.look-next .vcount .none { font-size:11.5px; }
+.look-next .cvs-modes button, .look-next .cvs-hosts > summary, .look-next .cvs-note, .look-next .cvs-src {
+  font-family:var(--f-ui); letter-spacing:.01em; text-transform:none; }
+
+/* Card heads with tools keep the tools on the title's line; a long note gives way. */
+.look-next .tile-head:has(> .nx-card-tools) { flex-wrap:nowrap; }
+.look-next .tile-head:has(> .nx-card-tools) h2 { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.look-next .tile-head:has(> .nx-card-tools) .tile-note { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.look-next .tile-head > .nx-card-tools { margin-left:auto; flex:none; }
+/* On a phone the title wraps instead of clipping ("Who ta…"): the tools keep
+   the top-right corner, the title takes the rest and the note drops below. */
+@media (max-width:720px) {
+  .look-next .tile-head:has(> .nx-card-tools) { flex-wrap:wrap; align-items:flex-start; }
+  .look-next .tile-head h2,
+  .look-next .tile-head:has(> .nx-card-tools) h2 { white-space:normal; overflow:visible; text-overflow:clip; flex:1 1 0; min-width:0; }
+  .look-next .tile-head:has(> .nx-card-tools) > .nx-card-tools { order:2; }
+  .look-next .tile-head:has(> .nx-card-tools) .tile-note { order:3; flex-basis:100%; white-space:normal; overflow:visible; }
+}
+
+/* Segments wrap as whole units, not button by button inside their box. */
+.look-next .nx-seg .btn, .look-next .nx-seg button { white-space:nowrap; }
+/* A long segment (Coverage has eleven lenses, 1,539px) wraps onto a second row
+   rather than pushing the page sideways at 1280. Phones keep
+   their one scrolling row (above). */
+@media (min-width:601px) {
+  .look-next .nx-seg { flex-wrap:wrap; max-width:100%; }
+}
+
+/* Phones, second pass: nothing in a card may hold it wider than the screen. */
+.look-next .wallgrid > *, .look-next .tile { min-width:0; }
+@media (max-width:600px) {
+  .look-next .caughtrow > * { min-width:0; }
+  .look-next .caughtrow .chip { white-space:normal; max-width:100%; }
+  .look-next .caughtrow .ct, .look-next .caughtrow .cw, .look-next .caughtrow .cr { overflow-wrap:anywhere; }
+}
+/* A bar row's single grid column was sized to its label and could not shrink. */
+.look-next .barrow { grid-template-columns:minmax(0, 1fr); }
+@media (max-width:600px) {
+  /* A filter group may put its buttons under its label, and scroll them sideways. */
+  .look-next .nx-fgroup { flex-wrap:wrap; min-width:0; max-width:100%; }
+  .look-next .nx-fgroup > .nx-seg { min-width:0; }
+}
+/* A wide table scrolls sideways inside its card rather than widening the page. */
+.look-next .tablewrap { max-width:100%; overflow-x:auto; }
+@media (max-width:600px) {
+  /* Dropped rows (Intake, Intel): title, tag and Reinstate stack on a phone. */
+  .look-next .droprow { grid-template-columns:minmax(0, 1fr); gap:6px; }
+  .look-next .droprow > * { min-width:0; justify-self:start; }
+}
+/* Intake's Rapid7 cross-check draws its table without a scroll wrapper. */
+.look-next #reconbody { max-width:100%; overflow-x:auto; }
+/* In the pop-out panel the asset list scrolls with the panel, not in a box of
+   its own (vm.css caps it at 22vh for the old inline detail). */
+.look-next tr.vdetail .vpanel .vasset-scroll { max-height:none; overflow-y:visible; }
+.look-next .nx-hname .vlead { font-weight:400; color:var(--ink-3); }
+
+/* ------------------------------------------------ Article check
+   articles.html / articles.js. The AI chat's frame (the .cx rail of boxes and
+   its reading column) so the two read as one assistant. Its own parts: the
+   link-or-text form, the rail's list of checked articles, the two verdicts
+   and the report's sections. --bad / --good / --warn mean state here as
+   everywhere: exposed, fine, look closer. */
+.look-next .ac-main { max-width:860px; }
+.look-next .ac-main.is-empty { justify-content:flex-start; padding:7vh 0 12vh; }
+.look-next .ac-lede { margin:10px auto 0; max-width:560px; font-size:14px; line-height:1.6; color:var(--ink-3); }
+.look-next .ac-form[hidden] { display:none; }
+.look-next .ac-tabs { display:inline-flex; gap:2px; padding:3px; margin:0 0 12px; border:1px solid var(--rule);
+  border-radius:9px; background:var(--surface); }
+.look-next .ac-tabs button { height:30px; padding:0 14px; border:0; border-radius:7px; background:transparent;
+  color:var(--ink-2); font:500 13px/1 var(--f-ui); cursor:pointer; }
+.look-next .ac-tabs button[aria-selected="true"] { background:var(--panel-2); color:var(--ink); }
+.look-next .ac-tabs button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.look-next .ac-pane[hidden] { display:none; }
+.look-next .ac-urlbox { align-items:center; padding:6px 6px 6px 16px; }
+.look-next .ac-urlbox input { flex:1; min-width:0; border:0; outline:0; background:transparent; color:var(--ink);
+  font:400 14.5px/1.5 var(--f-ui); padding:6px 0; }
+.look-next .ac-urlbox input::placeholder, .look-next .ac-text::placeholder,
+.look-next .ac-title::placeholder, .look-next .ac-filter::placeholder { color:var(--ink-3); }
+.look-next .ac-go { height:36px; }
+.look-next .ac-go:disabled { opacity:.45; cursor:default; }
+.look-next .ac-title, .look-next .ac-text { display:block; width:100%; box-sizing:border-box; border:1px solid var(--rule-2);
+  border-radius:12px; background:var(--panel); color:var(--ink); font:400 14px/1.55 var(--f-ui); }
+.look-next .ac-title { height:42px; padding:0 14px; margin-bottom:8px; }
+.look-next .ac-text { padding:12px 14px; min-height:180px; max-height:52vh; resize:vertical; }
+.look-next .ac-title:focus, .look-next .ac-text:focus { outline:0; border-color:var(--accent-dim); }
+.look-next .ac-textfoot { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:10px; }
+.look-next .ac-textfoot .cx-hint { margin:0; text-align:left; }
+.look-next .ac-notice { margin-top:12px; }
+
+/* The rail: every check, newest first. */
+.look-next .ac-filter { width:100%; box-sizing:border-box; height:32px; margin:10px 0 4px; padding:0 10px;
+  border:1px solid var(--rule-2); border-radius:7px; background:var(--surface); color:var(--ink); font:400 13px/1 var(--f-ui); }
+.look-next .ac-filter:focus { outline:0; border-color:var(--accent-dim); }
+.look-next .ac-list { list-style:none; margin:6px -8px 0; padding:0; display:grid; gap:2px; max-height:56vh; overflow:auto; }
+.look-next .ac-list .ac-open { display:grid; gap:4px; width:100%; padding:8px; border:0; border-radius:7px;
+  background:transparent; cursor:pointer; text-align:left; color:var(--ink-2); }
+.look-next .ac-list .ac-open:hover { background:var(--panel-2); color:var(--ink); }
+.look-next .ac-list .ac-open[aria-current="true"] { background:var(--accent-bg); color:var(--ink); }
+.look-next .ac-list .ac-open:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.look-next .ac-ltitle { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  font:500 13px/1.4 var(--f-ui); overflow-wrap:anywhere; }
+.look-next .ac-lmeta { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:11.5px; color:var(--ink-3); }
+.look-next .ac-none { padding:8px; font-size:12.5px; color:var(--ink-3); }
+
+/* Verdict badges. */
+.look-next .ac-badge { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 11px; border-radius:999px;
+  font:600 13px/1 var(--f-ui); white-space:nowrap; border:1px solid transparent; }
+.look-next .ac-badge::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+.look-next .ac-badge.sm { height:20px; padding:0 8px; font-size:11px; gap:5px; }
+.look-next .ac-badge.sm::before { width:6px; height:6px; }
+.look-next .ac-badge.bad { color:#F08978; background:rgba(224,80,63,.14); border-color:rgba(224,80,63,.35); }
+.look-next .ac-badge.warn { color:#E8BC6A; background:rgba(217,160,58,.12); border-color:rgba(217,160,58,.32); }
+.look-next .ac-badge.good { color:#5FC79A; background:rgba(44,154,105,.14); border-color:rgba(44,154,105,.34); }
+.look-next .ac-badge.muted { color:var(--ink-2); background:var(--panel-2); border-color:var(--rule-2); }
+.look-next .ac-badge.run { color:var(--accent); background:var(--accent-bg); border-color:rgba(79,190,198,.35); }
+
+/* The report. */
+.look-next .ac-report { padding:8px 0 40px; }
+.look-next .ac-report[hidden] { display:none; }
+.look-next .ac-rhead { margin:0 0 18px; }
+.look-next .ac-rtitle { margin:0; font-size:21px; font-weight:600; line-height:1.3; letter-spacing:-.01em;
+  color:var(--ink); overflow-wrap:anywhere; }
+.look-next .ac-rmeta { margin-top:6px; font-size:13px; color:var(--ink-3); }
+.look-next .ac-aimark { margin:0 0 12px; font-size:12.5px; color:var(--ink-3); }
+.look-next .ac-aimark .ac-badge { margin-right:6px; }
+.look-next .ac-rmeta a, .look-next .ac-sources a { color:var(--accent); text-decoration:none; }
+.look-next .ac-rmeta a:hover, .look-next .ac-sources a:hover { text-decoration:underline; }
+.look-next .ac-card { padding:18px 20px; border:1px solid var(--rule); border-radius:var(--radius); background:var(--panel); }
+.look-next .ac-verdicts { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; margin:0 0 18px; }
+.look-next .ac-verdict { display:grid; gap:10px; align-content:start; justify-items:start; padding:14px 16px;
+  border:1px solid var(--rule); border-radius:var(--radius); background:var(--panel); }
+.look-next .ac-vlab { font-size:12.5px; font-weight:500; color:var(--ink-3); }
+.look-next .ac-sec { margin:26px 0 0; padding-top:20px; border-top:1px solid var(--rule); }
+.look-next .ac-h { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 12px;
+  font:600 15px/1.3 var(--f-ui); color:var(--ink); }
+.look-next .ac-kind { font:500 11.5px/1 var(--f-ui); padding:5px 9px; border-radius:999px; background:var(--panel-2); color:var(--ink-2); }
+.look-next .ac-sec > p { margin:0 0 10px; color:var(--ink-2); }
+.look-next .ac-sec > p.ac-summary { font-size:14.5px; color:var(--ink); }
+.look-next .ac-row { display:grid; grid-template-columns:120px minmax(0, 1fr); gap:12px; padding:8px 0;
+  border-bottom:1px solid var(--rule); font-size:13.5px; color:var(--ink-2); }
+.look-next .ac-row:last-child { border-bottom:0; }
+.look-next .ac-row > span { color:var(--ink-3); font-size:12.5px; padding-top:1px; }
+.look-next .ac-row code, .look-next .ac-cves .bf-cve, .look-next .ac-cves .bf-unver { font-family:var(--f-mono); font-size:12px; }
+.look-next .ac-cves { display:flex; flex-wrap:wrap; gap:6px 10px; }
+.look-next .ac-dim { color:var(--ink-3); font-size:12.5px; }
+.look-next .ac-svlist { margin:4px 0 6px 18px; padding:0; font-size:13.5px; line-height:1.55; color:var(--ink-2); }
+.look-next .ac-svlist li + li { margin-top:6px; }
+.look-next .ac-svlist .ac-dim { overflow-wrap:anywhere; }
+.look-next .ac-ul, .look-next .ac-ol { margin:0; padding-left:18px; display:grid; gap:6px; color:var(--ink-2); }
+.look-next .ac-ol { padding-left:20px; }
+.look-next .ac-table { width:100%; border-collapse:collapse; margin:4px 0 8px; font-size:13px; }
+.look-next .ac-table th { text-align:left; font-weight:500; font-size:12px; color:var(--ink-3); padding:6px 10px 6px 0;
+  border-bottom:1px solid var(--rule-2); }
+.look-next .ac-table td { vertical-align:top; padding:8px 10px 8px 0; border-bottom:1px solid var(--rule); color:var(--ink-2);
+  overflow-wrap:anywhere; }
+.look-next .ac-table td b { color:var(--ink); font-weight:600; }
+.look-next .ac-sources { list-style:none; margin:0; padding:0; display:grid; gap:8px; font-size:13.5px; }
+.look-next .ac-sources li { display:grid; gap:2px; }
+.look-next .ac-actions { display:flex; gap:10px; flex-wrap:wrap; margin:24px 0 0; }
+.look-next .ac-actions:empty { display:none; }
+/* Rapid7's lag under the result: a quiet line when the CVE is old enough, a
+   --warn panel when Rapid7 may not have checks for it yet. */
+.look-next .ac-timing.is-new { padding:16px 18px; border:1px solid color-mix(in srgb, var(--warn) 45%, var(--rule));
+  border-radius:10px; background:color-mix(in srgb, var(--warn) 8%, transparent); }
+.look-next .ac-timing.is-new .ac-h { color:var(--warn); }
+.look-next .ac-timing > p:last-child { margin-bottom:0; }
+.look-next .ac-timing .ac-actions { margin-top:12px; }
+.look-next .ac-actions .nx-btn { height:36px; font-size:13px; }
+
+/* Progress while it runs. */
+.look-next .ac-steps { list-style:none; margin:0 0 12px; padding:0; display:grid; gap:12px; }
+.look-next .ac-steps li { display:flex; align-items:center; gap:10px; font-size:14px; color:var(--ink-3); }
+.look-next .ac-steps li.now { color:var(--ink); font-weight:500; }
+.look-next .ac-steps li.done { color:var(--ink-2); }
+.look-next .ac-stepdot { width:18px; height:18px; flex:none; border-radius:50%; border:1.6px solid var(--rule-2); box-sizing:border-box; }
+.look-next .ac-steps li.now .ac-stepdot { border-color:var(--accent); background:var(--accent-bg); }
+.look-next .ac-steps li.done .ac-stepdot { border-color:var(--accent-dim); background:var(--accent-dim)
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2l2.3 2.3 4.7-4.8' fill='none' stroke='%2317191C' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat; }
+
+@media (max-width:640px) {
+  .look-next .ac-verdicts { grid-template-columns:minmax(0, 1fr); }
+  .look-next .ac-row { grid-template-columns:minmax(0, 1fr); gap:4px; }
+  .look-next .ac-main.is-empty { padding-top:2vh; }
+}
+
+/* Deleting a check from the rail. The bin sits in the row's
+   top-right corner, quiet until the row is hovered or focused (always shown
+   where there is no hover); a click asks once, inline, before it goes. */
+.look-next .ac-li { position:relative; }
+.look-next .ac-li .ac-open { padding-right:34px; }
+.look-next .ac-del { position:absolute; top:6px; right:4px; display:grid; place-items:center;
+  width:28px; height:28px; padding:0; border:0; border-radius:6px; background:transparent;
+  color:var(--ink-3); cursor:pointer; opacity:0; transition:opacity .15s, color .15s, background .15s; }
+.look-next .ac-li:hover .ac-del, .look-next .ac-li:focus-within .ac-del { opacity:1; }
+.look-next .ac-del:hover { color:#F08978; background:rgba(224,80,63,.12); }
+.look-next .ac-del:focus-visible { opacity:1; outline:2px solid var(--accent); outline-offset:1px; }
+@media (hover:none) { .look-next .ac-del { opacity:.7; } }
+.look-next .ac-confirm { display:flex; align-items:center; flex-wrap:wrap; gap:6px 8px; margin:0 8px 8px;
+  padding:8px 10px; border:1px solid rgba(224,80,63,.3); border-radius:8px; background:rgba(224,80,63,.08);
+  font-size:12.5px; color:var(--ink-2); }
+.look-next .ac-confirm span { margin-right:auto; }
+.look-next .ac-confirm button { height:28px; padding:0 10px; border-radius:6px; font:500 12.5px/1 var(--f-ui);
+  cursor:pointer; }
+.look-next .ac-yes { border:1px solid rgba(224,80,63,.45); background:rgba(224,80,63,.18); color:#F08978; }
+.look-next .ac-yes:hover { background:rgba(224,80,63,.28); }
+.look-next .ac-yes:disabled { opacity:.5; cursor:default; }
+.look-next .ac-no { border:1px solid var(--rule-2); background:transparent; color:var(--ink-2); }
+.look-next .ac-no:hover { background:var(--panel-2); color:var(--ink); }
+.look-next .ac-confirm button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+@media (prefers-reduced-motion:reduce) { .look-next .ac-del { transition:none; } }
+
+/* ---------------------------------------------------------------- Reports
+   Built for a board / security working group reader
+   (app/templates/vm/reports.html). A RAG strip that names its rating in words
+   as well as colour, sentences, trend tiles with a figure and a worded change,
+   and the KEV and governance tiles. --bad / --warn / --good mean state here as
+   everywhere. */
+.look-next .rep-rag { margin:0 0 16px; }
+.look-next .rag-grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); }
+/* Status cards: the coloured edge strip is gone.
+   As in Rapid7's newer console, the card stays neutral and the state is
+   carried by a status icon and a worded chip, with the direction of travel
+   and a small trend line beneath the figure. Every colour has a word or a
+   shape beside it. --st is the card's state colour. */
+.look-next .rag { --st:var(--ink-3); display:flex; flex-direction:column; gap:2px; min-width:0; min-height:170px;
+  padding:14px 16px 12px; border:1px solid var(--rule); border-radius:10px; background:var(--surface); }
+.look-next .rag.is-pending { background:linear-gradient(90deg, var(--surface), var(--panel-2), var(--surface)); opacity:.6; }
+.look-next .rag.is-r { --st:var(--bad); }
+.look-next .rag.is-a { --st:var(--warn); }
+.look-next .rag.is-g { --st:var(--good); }
+.look-next .rag-ico { flex:none; display:inline-grid; place-items:center; width:24px; height:24px; border-radius:50%;
+  color:var(--st); background:color-mix(in srgb, var(--st) 16%, transparent); }
+.look-next .rag-ico svg { width:15px; height:15px; }
+.look-next .rag-top .rag-area { flex:1; min-width:0; }
+.look-next .rag-figrow { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+.look-next .rag-top .rag-area { hyphens:none; }
+.look-next .rag-delta { font:600 12px/1.4 var(--f-ui); color:var(--ink-3); white-space:nowrap; }
+.look-next .rag-delta.better { color:var(--good); }
+.look-next .rag-delta.worse { color:var(--bad); }
+.look-next .rag-spark { display:block; width:100%; height:34px; margin:8px 0 2px; overflow:visible; }
+.look-next .rag-spark .ln { fill:none; stroke:var(--st); stroke-width:1.75; vector-effect:non-scaling-stroke; stroke-linejoin:round; }
+.look-next .rag-spark .ar { fill:var(--st); opacity:.12; }
+.look-next .rag-spark .base { stroke:var(--rule); stroke-width:1; vector-effect:non-scaling-stroke; }
+.look-next .rag-nospark { height:34px; margin:8px 0 2px; display:flex; align-items:center; font-size:12px; color:var(--ink-3);
+  border-bottom:1px dashed var(--rule); }
+.look-next .rag-spark-cap { font-size:11.5px; color:var(--ink-3); }
+.look-next .rag-top { display:flex; align-items:center; gap:8px; }
+.look-next .rag-area { font:600 13.5px/1.3 var(--f-ui); color:var(--ink); }
+.look-next .rag-chip { flex:none; padding:2px 8px; border-radius:999px; font:600 11.5px/1.5 var(--f-ui);
+  background:var(--panel-2); color:var(--ink-2); }
+.look-next .rag.is-r .rag-chip { background:color-mix(in srgb, var(--bad) 22%, transparent); color:var(--sev-crit-ink, #EC6552); }
+.look-next .rag.is-a .rag-chip { background:color-mix(in srgb, var(--warn) 22%, transparent); color:var(--warn); }
+.look-next .rag.is-g .rag-chip { background:color-mix(in srgb, var(--good) 22%, transparent); color:var(--good); }
+.look-next .rag-fig { margin-top:8px; font:700 28px/1.05 var(--f-ui); letter-spacing:-.02em; color:var(--ink);
+  font-variant-numeric:tabular-nums; }
+.look-next .rag-sub { font-size:12.5px; color:var(--ink-3); }
+.look-next .rag-why { margin:6px 0 0; font-size:13px; line-height:1.45; color:var(--ink-2); }
+.look-next .rag-how { margin-top:12px; font-size:13px; color:var(--ink-2); }
+.look-next .rag-how summary { cursor:pointer; color:var(--ink-3); width:max-content; max-width:100%; }
+.look-next .rag-how summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
+.look-next .rag-how ul { margin:8px 0 0 18px; padding:0; line-height:1.6; }
+.look-next .rep-sumtile { margin-bottom:16px; }
+.look-next .rep-summary { margin:2px 0 0 18px; padding:0; line-height:1.7; font-size:14px; color:var(--ink-2); }
+.look-next .rep-summary li + li { margin-top:2px; }
+.look-next .rep-sec { margin:14px 0 -4px; font:600 12.5px/1.3 var(--f-ui); letter-spacing:.06em; text-transform:uppercase;
+  color:var(--ink-3); }
+.look-next .trend-head { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; margin:0 0 10px; }
+.look-next .trend-fig { font:700 26px/1.1 var(--f-ui); letter-spacing:-.02em; color:var(--ink); font-variant-numeric:tabular-nums; }
+.look-next .trend-delta { font-size:13px; color:var(--ink-3); }
+.look-next .trend-delta.better { color:var(--good); }
+.look-next .trend-delta.worse { color:var(--sev-crit-ink, #EC6552); }
+.look-next .trend-split { display:flex; flex-wrap:wrap; gap:6px 22px; margin-top:12px; font-size:13px; color:var(--ink-2); }
+.look-next .trend-split b { color:var(--ink); font-weight:600; }
+.look-next .trend-split .dim, .look-next .rep-kev .dim { color:var(--ink-3); font-size:12px; }
+.look-next .rep-stats { display:grid; gap:10px; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); margin:0 0 14px; }
+.look-next .rep-stat { display:flex; flex-direction:column; gap:2px; padding:10px 12px; border:1px solid var(--rule);
+  border-radius:8px; background:var(--surface); min-width:0; }
+.look-next .rep-stat b { font:700 22px/1.1 var(--f-ui); color:var(--ink); font-variant-numeric:tabular-nums; }
+.look-next .rep-stat span { font-size:12.5px; line-height:1.35; color:var(--ink-3); }
+.look-next .rep-stat.bad b { color:var(--sev-crit-ink, #EC6552); }
+.look-next .rep-tablewrap { overflow-x:auto; }
+.look-next .rep-kev { min-width:640px; }
+.look-next .rep-kev .worse { color:var(--sev-crit-ink, #EC6552); font-weight:600; }
+.look-next .rep-kev .nx-flag { margin-left:6px; }
+.look-next .rep-foot { margin:12px 0 0; font-size:12.5px; line-height:1.5; color:var(--ink-3); }
+/* The AI summary panel: written from the page's figures, so it
+   reads as a note beside them -- accent edge, three short columns. */
+.look-next .rep-ai { margin:0 0 16px; border-left:3px solid var(--accent); }
+.look-next .rep-ai .tile-head { flex-wrap:wrap; row-gap:4px; }
+.look-next .rep-ai .tile-head h2 { display:inline-flex; align-items:center; gap:8px; flex:none; }
+.look-next .nx-textbtn:disabled { color:var(--ink-3); cursor:default; }
+.look-next .rep-ai .tile-head h2 .ico { color:var(--accent); }
+.look-next .rep-ai .nx-card-tools { display:inline-flex; gap:14px; margin-left:auto; }
+.look-next .ai-overall { margin:2px 0 14px; font-size:15px; line-height:1.6; color:var(--ink); max-width:92ch; }
+.look-next .ai-cols { display:grid; gap:12px 24px; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); }
+.look-next .ai-col h3 { margin:0 0 6px; font:600 12.5px/1.3 var(--f-ui); letter-spacing:.05em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .ai-col h3.better { color:var(--good); }
+.look-next .ai-col h3.worse { color:var(--sev-crit-ink, #EC6552); }
+.look-next .ai-col ul { margin:0 0 0 18px; padding:0; font-size:14px; line-height:1.55; color:var(--ink-2); }
+.look-next .ai-col li + li { margin-top:4px; }
+.look-next .ai-trust { margin:14px 0 0; font-size:13.5px; line-height:1.5; color:var(--ink-2); }
+.look-next .ai-trust b { color:var(--ink); font-weight:600; }
+.look-next .ai-unver { border-bottom:1px dashed var(--warn); color:var(--warn); cursor:help; }
+.look-next .ai-wait { display:flex; align-items:center; gap:10px; padding:6px 0 2px; font-size:14px; color:var(--ink-3); }
+.look-next .ai-wait::before { content:""; width:14px; height:14px; border:2px solid var(--rule-2); border-top-color:var(--accent);
+  border-radius:50%; animation:nxspin .9s linear infinite; }
+@media (prefers-reduced-motion:reduce) { .look-next .ai-wait::before { animation:none; } }
+.look-next .nx-btn:disabled { opacity:.55; cursor:not-allowed; }
+@media (max-width:600px) {
+  .look-next .rag { min-height:0; }
+  .look-next .rag-fig { font-size:24px; }
+}
+
+/* ---------------------------------------------------- tracked events (/tracked)
+   The article check's frame (.cx: a rail of cards, a reading column), with one
+   flaw's exposure, the AI's "what changed", the team's notes and a merged
+   timeline in the column. */
+.look-next .nx-badge { margin-left:auto; min-width:20px; height:20px; padding:0 6px; border-radius:10px;
+  background:var(--accent); color:var(--on-ink); font:700 11.5px/20px var(--f-ui); text-align:center;
+  font-variant-numeric:tabular-nums; }
+/* Closed rail: a small count on the icon's top-right corner, clear of the icon. */
+html:not([data-rail="open"]) .look-next .nx-badge { position:absolute; top:2px; right:0; min-width:15px;
+  height:15px; padding:0 4px; font-size:9.5px; line-height:15px; box-shadow:0 0 0 2px var(--surface); }
+
+.look-next .tk-main { max-width:900px; gap:18px; min-height:0; outline:0; }
+.look-next .tk-empty { padding:8vh 0; text-align:center; }
+.look-next .tk-empty h2 { margin:0; font-size:22px; font-weight:600; }
+.look-next .tk-empty p { margin:10px auto 18px; max-width:520px; color:var(--ink-3); line-height:1.6; }
+
+.look-next .tk-input { width:100%; box-sizing:border-box; padding:8px 12px; border:1px solid var(--rule-2);
+  border-radius:8px; background:var(--surface); color:var(--ink); font:400 14px/1.4 var(--f-ui); }
+.look-next .tk-input:focus { outline:0; border-color:var(--accent-dim); }
+.look-next .tk-input::placeholder { color:var(--ink-3); }
+.look-next textarea.tk-input { resize:vertical; min-height:72px; line-height:1.5; }
+
+.look-next .tk-show, .look-next .tk-filters, .look-next .tk-statusrow { display:inline-flex; flex-wrap:wrap; gap:2px;
+  padding:3px; border:1px solid var(--rule); border-radius:9px; background:var(--surface); }
+.look-next .tk-show { margin:8px 0 6px; }
+.look-next .tk-show button, .look-next .tk-filters button, .look-next .tk-status { min-height:30px; padding:0 12px;
+  border:0; border-radius:7px; background:transparent; color:var(--ink-2); font:500 13px/1 var(--f-ui); cursor:pointer; }
+.look-next .tk-filters button span { margin-left:4px; color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.look-next .tk-show button[aria-pressed="true"], .look-next .tk-filters button[aria-pressed="true"],
+.look-next .tk-status[aria-pressed="true"] { background:var(--panel-2); color:var(--ink); }
+.look-next .tk-status[data-status="action"][aria-pressed="true"] { background:rgba(224,80,63,.16); color:#F08A7C; }
+.look-next .tk-show button:focus-visible, .look-next .tk-filters button:focus-visible, .look-next .tk-status:focus-visible,
+.look-next .tk-open:focus-visible, .look-next .tk-ticketchip:focus-visible, .look-next .tk-x:focus-visible {
+  outline:2px solid var(--accent); outline-offset:1px; }
+
+.look-next .tk-list, .look-next .tk-trend, .look-next .tk-tickets, .look-next .tk-items, .look-next .tk-points {
+  list-style:none; margin:0; padding:0; }
+.look-next .tk-list { display:grid; gap:2px; margin:4px -8px 0; max-height:52vh; overflow:auto; }
+.look-next .tk-tickets { display:grid; gap:2px; margin:6px -8px 0; }
+.look-next .tk-open { display:grid; gap:5px; width:100%; padding:9px 8px; border:0; border-radius:7px;
+  background:transparent; color:var(--ink-2); text-align:left; cursor:pointer; font:inherit; }
+.look-next .tk-open:hover { background:var(--panel-2); color:var(--ink); }
+.look-next .tk-open[aria-current="true"] { background:var(--accent-bg); color:var(--ink); }
+.look-next .tk-ltop { display:flex; align-items:center; gap:8px; }
+.look-next .tk-lname { font-weight:600; font-size:13.5px; color:var(--ink); line-height:1.35; overflow:hidden;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.look-next .tk-dot { flex:none; width:8px; height:8px; margin-left:auto; border-radius:50%; background:var(--accent); }
+.look-next .tk-lmeta { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.look-next .tk-lsub, .look-next .tk-lhint { font-size:12px; color:var(--ink-3); }
+.look-next .tk-lhint { color:var(--warn); }
+.look-next .tk-none { padding:8px; font-size:12.5px; color:var(--ink-3); }
+.look-next .tk-mono { font:500 12px/1.3 var(--f-mono); color:var(--ink-2); }
+
+.look-next .tk-pill { display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:5px;
+  font:600 11px/1 var(--f-ui); letter-spacing:.01em; white-space:nowrap; }
+.look-next .tk-pill.muted { background:var(--panel-2); color:var(--ink-2); }
+.look-next .tk-pill.bad { background:rgba(224,80,63,.16); color:#F08A7C; }
+.look-next .tk-pill.good { background:rgba(44,154,105,.18); color:#5CC795; }
+.look-next .tk-pill.accent { background:var(--accent-bg); color:var(--accent); }
+
+.look-next .tk-trow { display:grid; gap:4px; padding:10px 0; border-top:1px solid var(--rule); }
+.look-next .tk-trow:first-child { border-top:0; padding-top:4px; }
+.look-next .tk-ttop { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.look-next .tk-tsub { font-size:12px; color:var(--ink-3); }
+.look-next .tk-tsub b { color:var(--ink); }
+.look-next .tk-ttitle { font-size:12.5px; color:var(--ink-2); overflow:hidden; display:-webkit-box;
+  -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.look-next .tk-track { height:30px; padding:0 12px; justify-self:start; font-size:13px; }
+
+/* The open event. */
+.look-next .tk-head { display:grid; gap:6px; }
+.look-next .tk-titlerow { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+.look-next .tk-name { margin:0; font-size:22px; font-weight:600; letter-spacing:-.01em; line-height:1.25; }
+.look-next .tk-meta { font-size:12.5px; color:var(--ink-3); }
+.look-next .tk-statusrow { justify-self:start; margin-top:4px; }
+
+.look-next .tk-anchors { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.look-next .tk-anchor { display:inline-flex; align-items:center; gap:7px; height:30px; padding:0 4px 0 10px;
+  border:1px solid var(--rule-2); border-radius:7px; font:500 13px/1 var(--f-ui); color:var(--ink); }
+.look-next .tk-anchor.cve { font-family:var(--f-mono); font-size:12.5px; }
+.look-next .tk-akind { font:600 10.5px/1 var(--f-ui); letter-spacing:.06em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .tk-x { width:24px; height:24px; border:0; border-radius:5px; background:transparent; color:var(--ink-3);
+  font-size:16px; line-height:1; cursor:pointer; }
+.look-next .tk-x:hover { background:var(--panel-2); color:var(--ink); }
+.look-next .tk-addanchor { display:flex; gap:6px; flex:1 1 320px; min-width:0; }
+.look-next .tk-addanchor select { height:34px; padding:0 8px; border:1px solid var(--rule-2); border-radius:8px;
+  background:var(--surface); color:var(--ink); font:500 13px/1 var(--f-ui); }
+.look-next .tk-addanchor .tk-input { height:34px; padding:0 10px; flex:1; min-width:0; }
+.look-next .tk-addanchor .nx-btn { height:34px; padding:0 14px; }
+
+.look-next .tk-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; }
+.look-next .tk-asof { grid-column:1 / -1; margin:0; font-size:12.5px; color:var(--ink-3); }
+.look-next .tk-tile { display:flex; align-items:center; gap:12px; padding:14px 16px; border:1px solid var(--rule);
+  border-radius:var(--radius); background:var(--panel); min-width:0; }
+.look-next .tk-tile b { font-size:24px; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
+.look-next .tk-tile span { font-size:13px; color:var(--ink-2); line-height:1.35; }
+.look-next .tk-tile small { font-size:11.5px; color:var(--ink-3); }
+.look-next .tk-spark { flex:none; color:var(--accent); max-width:50%; height:auto; }
+
+.look-next .tk-card { padding:16px 18px; border:1px solid var(--rule); border-radius:var(--radius); background:var(--panel); }
+.look-next .tk-card h3 { margin:0 0 8px; font-size:14px; font-weight:600; }
+.look-next .tk-sub { font-size:12.5px; font-weight:400; color:var(--ink-3); }
+.look-next .tk-headline { margin:0 0 10px; font-size:15px; line-height:1.5; color:var(--ink); }
+.look-next .tk-points { display:grid; gap:10px; counter-reset:pt; }
+.look-next .tk-points li { display:grid; gap:4px; padding-left:22px; position:relative; font-size:13.5px; line-height:1.5; }
+.look-next .tk-points li::before { counter-increment:pt; content:counter(pt); position:absolute; left:0; top:1px;
+  font:600 11px/18px var(--f-mono); color:var(--ink-3); }
+.look-next .tk-main blockquote { margin:2px 0 0; padding:2px 0 2px 10px; border-left:2px solid var(--rule-2);
+  font-size:12.5px; line-height:1.5; color:var(--ink-3); }
+.look-next .tk-main blockquote cite { font-style:normal; }
+.look-next .tk-main a { color:var(--ink); text-decoration-color:var(--rule-2); text-underline-offset:3px; }
+.look-next .tk-main a:hover { color:var(--accent); text-decoration-color:currentColor; }
+
+.look-next .tk-compose { border-color:rgba(79,190,198,.35); }
+.look-next .tk-composefoot { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:8px; flex-wrap:wrap; }
+.look-next .tk-composefoot .cx-hint { margin:0; text-align:left; }
+.look-next .tk-composefoot .nx-btn { height:34px; }
+.look-next .tk-ticketchip { display:inline; padding:1px 6px; border:1px solid rgba(79,190,198,.4); border-radius:5px;
+  background:var(--accent-bg); color:var(--accent); font:600 12px/1.4 var(--f-mono); cursor:pointer; }
+.look-next span.tk-ticketchip { cursor:default; }
+
+.look-next .tk-timeline { display:grid; gap:10px; }
+.look-next .tk-filters { justify-self:start; }
+.look-next .tk-day { margin:14px 0 2px; font:600 11px/1 var(--f-ui); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .tk-day:first-child { margin-top:4px; }
+.look-next .tk-item { display:grid; grid-template-columns:118px minmax(0, 1fr); gap:12px; padding:10px 12px;
+  border-top:1px solid var(--rule); }
+.look-next .tk-day + .tk-item { border-top-color:transparent; }
+.look-next .tk-item.is-new { background:rgba(79,190,198,.05); }
+.look-next .tk-item.note { margin:4px 0; background:var(--panel); border:1px solid var(--rule); border-left:3px solid var(--accent); border-radius:8px; }
+.look-next .tk-item.note.editing { grid-template-columns:minmax(0, 1fr); }
+.look-next .tk-item.kev .tk-ikind { color:#F08A7C; }
+.look-next .tk-item.exposure .tk-ikind { color:var(--warn); }
+.look-next .tk-ikind { font:600 11px/1.6 var(--f-ui); letter-spacing:.05em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .tk-item.note .tk-ikind { color:var(--accent); }
+.look-next .tk-ititle { font-size:14px; line-height:1.45; color:var(--ink); }
+.look-next .tk-notetext { font-size:14px; line-height:1.55; color:var(--ink); overflow-wrap:anywhere; }
+.look-next .tk-imeta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-top:4px; font-size:12px; color:var(--ink-3); }
+.look-next .tk-imeta .nx-textbtn { padding:0; font-size:12px; }
+
+.look-next .tk-dlg { width:min(560px, 92vw); padding:0; border:1px solid var(--rule-2); border-radius:12px;
+  background:var(--panel); color:var(--ink); }
+.look-next .tk-dlg::backdrop { background:rgba(8,9,10,.6); }
+.look-next .tk-dlg form { display:grid; gap:6px; padding:22px 24px; }
+.look-next .tk-dlg h2 { margin:0 0 8px; font-size:18px; font-weight:600; }
+.look-next .tk-dlg label { margin-top:8px; font-size:13px; font-weight:500; color:var(--ink-2); }
+.look-next .tk-opt { font-weight:400; color:var(--ink-3); }
+.look-next .tk-dlgfoot { display:flex; justify-content:flex-end; gap:10px; margin-top:16px; }
+
+/* The Wall's tile: above the grid, full width, only when something is tracked. */
+.look-next .tk-walltile { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin:0 0 16px; padding:12px 16px;
+  border:1px solid var(--rule); border-radius:var(--radius); background:var(--panel); color:var(--ink); text-decoration:none; }
+.look-next .tk-walltile:hover { border-color:var(--accent-dim); }
+.look-next .tk-walltile:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.look-next .tk-walltile .ico { color:var(--accent); flex:none; }
+.look-next .tk-walltile b { font-weight:600; }
+.look-next .tk-walltile .tk-wsub { font-size:13px; color:var(--ink-3); }
+.look-next .tk-walltile .tk-wnew { margin-left:auto; }
+
+@media (max-width:760px) {
+  .look-next .tk-tiles { grid-template-columns:minmax(0, 1fr); }
+  .look-next .tk-item { grid-template-columns:minmax(0, 1fr); gap:2px; }
+}
+.look-next .tk-bunch > summary { cursor:pointer; font-size:14px; color:var(--ink); }
+.look-next .tk-bunch > summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
+.look-next .tk-bunch ul { margin:8px 0 0; padding:0 0 0 16px; display:grid; gap:4px; font-size:13px; color:var(--ink-2); }
+.look-next .tk-rename { font-size:13px; }
+
+/* CVE suggestions (the new-event form and the add-anchor box). */
+.look-next .tk-combo { position:relative; flex:1; min-width:0; }
+.look-next .tk-sug { position:absolute; z-index:5; left:0; right:0; top:calc(100% + 4px); max-height:320px; overflow:auto;
+  margin:0; padding:4px; list-style:none; border:1px solid var(--rule-2); border-radius:10px; background:var(--panel-2);
+  box-shadow:0 12px 32px rgba(0,0,0,.45); }
+.look-next .tk-sug[hidden] { display:none; }
+.look-next .tk-sug li[role="option"] { display:grid; gap:3px; padding:8px 10px; border-radius:7px; cursor:pointer; }
+.look-next .tk-sug li[role="option"]:hover, .look-next .tk-sug li[aria-selected="true"] { background:var(--accent-bg); }
+.look-next .tk-sugtop { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.look-next .tk-sugname { font-size:13px; color:var(--ink); line-height:1.35; overflow:hidden; display:-webkit-box;
+  -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.look-next .tk-sugmeta { font-size:11.5px; color:var(--ink-3); }
+.look-next .tk-sughead, .look-next .tk-sugnone { padding:6px 10px; font-size:11.5px; color:var(--ink-3); }
+.look-next .tk-sughead { font-weight:600; letter-spacing:.06em; text-transform:uppercase; }
+.look-next .tk-dlghead { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:4px; }
+.look-next .tk-dlghead h2 { margin:0; }
+.look-next .tk-dlgx { width:32px; height:32px; font-size:20px; }
+.look-next .tk-err a { color:var(--accent); }
+
+/* ------------------------------------------------ Reports tabs + Patch Tuesday
+   (static/patch_tuesday.js). The tabs sit under the header; the
+   Patch Tuesday tab reuses the report's tiles, stat strip and AI panel. */
+.look-next .rp-tabs { display:flex; gap:4px; margin:0 0 16px; border-bottom:1px solid var(--rule); }
+.look-next .rp-tab { position:relative; height:42px; padding:0 16px; border:0; background:transparent; color:var(--ink-3);
+  font:600 14px/1 var(--f-ui); cursor:pointer; border-radius:8px 8px 0 0; }
+.look-next .rp-tab:hover { color:var(--ink); background:var(--panel-2); }
+.look-next .rp-tab[aria-selected="true"] { color:var(--ink); }
+.look-next .rp-tab[aria-selected="true"]::after { content:""; position:absolute; left:10px; right:10px; bottom:-1px; height:2px;
+  border-radius:2px; background:var(--accent); }
+.look-next .rp-tab:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+/* A count beside a tab's name (Patching's server tabs). */
+.look-next .rp-tabn { margin-left:6px; font:500 12px/1 var(--f-mono); color:var(--ink-3); }
+.look-next .rp-tabn:empty { display:none; }
+@media (max-width:560px) { .look-next #srv-tabs .rp-tab { padding:0 10px; white-space:nowrap; font-size:13px; } }
+.look-next #rp-actions[hidden] { display:none; }
+
+.look-next .pt { display:grid; gap:16px; }
+.look-next .pt[hidden], .look-next .pt > [hidden] { display:none; }
+.look-next .pt-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; }
+.look-next .pt-meta { font-size:13px; color:var(--ink-3); }
+.look-next .pt-meta a, .look-next .pt a { color:var(--accent); text-decoration:none; }
+.look-next .pt-meta a:hover, .look-next .pt a:hover { text-decoration:underline; }
+.look-next .pt-bar-acts { display:inline-flex; align-items:center; gap:12px; margin-left:auto; flex-wrap:wrap; }
+.look-next .pt-run-note { font-size:13px; color:var(--ink-2); }
+.look-next .pt-bar-acts .nx-btn { height:36px; }
+.look-next .pt-empty p { margin:0; font-size:14px; line-height:1.6; color:var(--ink-2); max-width:80ch; }
+.look-next #pt-body { display:grid; gap:16px; }
+.look-next .pt .rep-ai, .look-next .pt .rep-stats { margin:0; }
+
+.look-next .pt-points { margin:0 0 4px 18px; padding:0; font-size:14px; line-height:1.55; color:var(--ink-2); max-width:110ch; }
+.look-next .pt-points li + li { margin-top:6px; }
+.look-next .pt-quote { margin-top:2px; font-size:12.5px; color:var(--ink-3); }
+.look-next .pt-quote summary { cursor:pointer; width:max-content; max-width:100%; }
+.look-next .pt-quote summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
+.look-next .pt-quote blockquote { margin:6px 0 4px; padding-left:10px; border-left:2px solid var(--rule-2); color:var(--ink-2); font-style:italic; }
+.look-next .pt .rep-stat .trend-delta { font-size:12px; }
+
+.look-next .pt-mono { font:600 13px/1.3 var(--f-mono); color:var(--ink); }
+.look-next .pt-flag { display:inline-block; margin-left:6px; padding:1px 7px; border-radius:999px; font:600 11px/1.6 var(--f-ui);
+  background:var(--panel-2); color:var(--ink-2); white-space:nowrap; }
+.look-next .pt-flag.bad { background:color-mix(in srgb, var(--bad) 22%, transparent); color:var(--sev-crit-ink, #EC6552); }
+.look-next .pt-flag.warn { background:color-mix(in srgb, var(--warn) 22%, transparent); color:var(--warn); }
+.look-next td .pt-flag:first-child { margin-left:0; }
+.look-next .pt-sev { font-size:13px; color:var(--ink-2); white-space:nowrap; }
+.look-next .pt-sev.crit { color:var(--sev-crit-ink, #EC6552); font-weight:600; }
+.look-next .pt-sev.imp { color:var(--warn); }
+.look-next .pt-bad { color:var(--sev-crit-ink, #EC6552); font-weight:600; }
+
+.look-next .pt-zcards { display:grid; gap:12px; grid-template-columns:repeat(auto-fill, minmax(min(380px, 100%), 1fr)); }
+.look-next .pt-zcard { display:grid; gap:6px; align-content:start; padding:14px 16px; border:1px solid var(--rule);
+  border-left:4px solid var(--warn); border-radius:8px; background:var(--surface); min-width:0; }
+.look-next .pt-zcard.is-exploited { border-left-color:var(--bad); }
+.look-next .pt-zcard h3 { margin:0; font:600 14.5px/1.35 var(--f-ui); color:var(--ink); }
+.look-next .pt-ztop { display:flex; align-items:center; flex-wrap:wrap; gap:4px 0; }
+.look-next .pt-zfacts, .look-next .pt-zkb, .look-next .pt-zlevel { font-size:12.5px; color:var(--ink-3); }
+.look-next .pt-zhosts { font-size:13.5px; color:var(--ink-2); }
+.look-next .pt-zhosts b { font-size:18px; color:var(--ink); font-variant-numeric:tabular-nums; }
+.look-next .pt-zareas { list-style:none; margin:2px 0 0; padding:0; display:grid; gap:4px; }
+.look-next .pt-zareas li { display:flex; justify-content:space-between; gap:10px; padding:6px 10px; border-radius:6px; background:var(--panel-2);
+  font-size:13px; color:var(--ink-2); }
+.look-next .pt-zareas b { color:var(--ink); font-weight:600; text-align:right; }
+.look-next .pt-zareas em { color:var(--ink-3); }
+.look-next .pt-zlink { font-size:12.5px; }
+
+.look-next .pt-first { margin:0; padding:0 0 0 22px; display:grid; gap:10px; }
+.look-next .pt-first li { padding-left:4px; }
+.look-next .pt-first li::marker { color:var(--ink-3); font:600 13px var(--f-ui); }
+.look-next .pt-ftop { display:flex; align-items:center; flex-wrap:wrap; gap:4px 0; }
+.look-next .pt-fhosts { margin-left:auto; font-size:12.5px; color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.look-next .pt-ftitle { font-size:14px; color:var(--ink); }
+.look-next .pt-fwhy { font-size:13px; line-height:1.5; color:var(--ink-2); }
+
+.look-next .pt-two { display:grid; gap:16px; grid-template-columns:minmax(0, 1.4fr) minmax(0, 1fr); align-items:start; }
+.look-next .pt-stack { display:grid; gap:16px; }
+.look-next .pt-fams { min-width:520px; }
+.look-next .pt-famlink { padding:0; border:0; background:transparent; color:var(--ink); font:600 13.5px/1.3 var(--f-ui); cursor:pointer; text-align:left; }
+.look-next .pt-famlink:hover { color:var(--accent); text-decoration:underline; }
+.look-next .pt-famlink:focus-visible, .look-next .pt-sort:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
+.look-next .pt-bar-cell { display:flex; align-items:center; gap:8px; min-width:140px; }
+.look-next .pt-barfill { display:block; height:8px; border-radius:4px; background:var(--accent); opacity:.75; flex:none; max-width:calc(100% - 52px); }
+.look-next .pt-barnum { font-size:13px; color:var(--ink); font-variant-numeric:tabular-nums; }
+.look-next .pt-bars { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.look-next .pt-bars li { display:grid; grid-template-columns:minmax(120px, 42%) 1fr; align-items:center; gap:10px; font-size:13px; color:var(--ink-2); }
+
+.look-next .pt-cps { display:grid; gap:8px; grid-template-columns:repeat(var(--pt-n, 5), minmax(0, 1fr)); }
+@media (max-width:720px) { .look-next .pt-cps { grid-template-columns:repeat(auto-fit, minmax(92px, 1fr)); } }
+.look-next .pt-cp { display:grid; gap:2px; padding:10px 12px; border:1px solid var(--rule); border-radius:8px; background:var(--surface); min-width:0; }
+.look-next .pt-cp span { font-size:12px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .pt-cp b { font:700 20px/1.15 var(--f-ui); color:var(--ink); font-variant-numeric:tabular-nums; }
+.look-next .pt-cp.is-now { border-color:var(--accent-dim); }
+.look-next .pt-cp.is-empty b { font-size:13.5px; font-weight:500; color:var(--ink-3); }
+.look-next .pt-cp small { font-size:11.5px; color:var(--ink-3); }
+.look-next .pt-line { display:block; width:100%; height:70px; color:var(--accent); }
+.look-next .pt-chart { display:grid; grid-template-columns:auto minmax(0, 1fr); column-gap:8px; margin-top:12px; }
+.look-next .pt-yax { display:flex; flex-direction:column; justify-content:space-between; text-align:right;
+  font-size:11.5px; color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.look-next .pt-xax { grid-column:2; display:flex; justify-content:space-between; gap:8px; margin-top:4px;
+  font-size:11.5px; color:var(--ink-3); }
+.look-next .pt-axis { stroke:var(--rule); stroke-width:1; }
+
+.look-next .pt-h3 { margin:0 0 6px; font:600 12.5px/1.3 var(--f-ui); letter-spacing:.05em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .pt-list { list-style:none; margin:0 0 10px; padding:0; display:grid; gap:6px; font-size:13.5px; color:var(--ink-2); }
+.look-next .pt-list .dim { color:var(--ink-3); font-size:12.5px; }
+.look-next .pt-revs summary { cursor:pointer; font-size:13.5px; color:var(--ink-2); margin-bottom:8px; width:max-content; max-width:100%; }
+.look-next .pt-revs summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
+.look-next .pt-revtext { margin-top:2px; font-size:12.5px; color:var(--ink-3); }
+
+.look-next .pt-filters { display:flex; flex-wrap:wrap; gap:8px 10px; margin:0 0 12px; }
+.look-next .pt-input { flex:1 1 280px; height:38px; padding:0 12px; border:1px solid var(--rule-2); border-radius:8px;
+  background:var(--surface); color:var(--ink); font:400 14px/1.4 var(--f-ui); min-width:0; }
+.look-next .pt-input:focus { outline:0; border-color:var(--accent-dim); }
+.look-next .pt-input::placeholder { color:var(--ink-3); }
+.look-next .pt-cves { min-width:900px; }
+.look-next .pt-cves .pt-ctitle { color:var(--ink); }
+.look-next .pt-cves td.mono { white-space:nowrap; }
+.look-next .pt-cves .pt-cprod { font-size:12px; margin-top:2px; }
+.look-next .pt-sort { padding:0; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; white-space:nowrap; }
+.look-next .pt-sort:hover { color:var(--ink); }
+.look-next .pt-more { margin-top:10px; font-size:13px; color:var(--ink-3); }
+/* Patch Tuesday -> Servers: ManageEngine against Rapid7. */
+.look-next .pt-svstats { margin-bottom:14px; }
+.look-next .pt-svcols { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px; }
+.look-next .pt-svcols h3 { margin:0 0 8px; font-size:13px; font-weight:600; color:var(--ink-2); }
+.look-next .pt-svwide { grid-column:1 / -1; }
+.look-next .pt-svgroup { border-top:1px solid var(--rule); padding:8px 0; }
+.look-next .pt-svgroup summary { cursor:pointer; font-size:13.5px; color:var(--ink-2); }
+.look-next .pt-svgroup summary b { color:var(--ink); font-variant-numeric:tabular-nums; margin-right:4px; }
+.look-next .pt-svhosts { margin:6px 0 0; font-size:12.5px; line-height:1.6; color:var(--ink-3); overflow-wrap:anywhere; }
+
+@media (max-width:1100px) { .look-next .pt-two, .look-next .pt-svcols { grid-template-columns:minmax(0, 1fr); } }
+@media (max-width:640px) {
+  .look-next .pt-bar-acts { margin-left:0; }
+  .look-next .pt-zcards { grid-template-columns:minmax(0, 1fr); }
+}
+
+/* The banner's count says what it counts. */
+.look-next .nx-kev-split { font-weight:500; font-size:13px; color:var(--ink-2); margin-left:6px; }
+
+/* The action queue on Posture and Queue. */
+.look-next .q-actions, .look-next .rep-act { margin-bottom:16px; }
+/* Advisory titles run to a paragraph: two lines here, the whole of it on hover. */
+.look-next .q-actions .qtitle, .look-next .rep-act .qtitle { display:-webkit-box; -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+
+/* Trend charts on Posture: Rapid7's chart card, in our colours.
+   Soft gridlines, round markers, a lifted point and a rounded tooltip on
+   hover; the legend switches series. --c is the series colour. */
+.look-next .nxc { position:relative; outline:none; border-radius:8px; touch-action:pan-y; }
+.look-next .nxc:focus-visible { box-shadow:0 0 0 2px var(--accent-dim); }
+.look-next .nxc svg { display:block; overflow:visible; }
+.look-next .nxc-grid { stroke:var(--rule); stroke-width:1; stroke-dasharray:2 4; }
+.look-next .nxc-ylab, .look-next .nxc-xlab { fill:var(--ink-3); font:500 11px/1 var(--f-ui); font-variant-numeric:tabular-nums; }
+.look-next .nxc-s { transition:opacity .18s ease; }
+.look-next .nxc-s.is-dim { opacity:.28; }
+.look-next .nxc-line { fill:none; stroke:var(--c, var(--accent)); stroke-width:1.75; stroke-linejoin:round; stroke-linecap:round; }
+.look-next .nxc-s:not(.is-primary) .nxc-line { stroke-width:1.5; opacity:.85; }
+.look-next .nxc-marks > * { fill:var(--c, var(--accent)); stroke:var(--surface); stroke-width:1.5; }
+.look-next .nxc-guide { stroke:var(--ink-3); stroke-width:1; stroke-dasharray:3 3; opacity:.6; }
+.look-next .nxc-hot > * { fill:var(--c, var(--accent)); opacity:.22; }
+.look-next .nxc-hotdot > * { fill:var(--c, var(--accent)); stroke:var(--ink); stroke-width:1.5; }
+.look-next .nxc-hit { fill:transparent; cursor:crosshair; }
+.look-next .nxc-tip { position:absolute; z-index:3; pointer-events:none; min-width:150px; max-width:240px; padding:9px 12px;
+  border:1px solid var(--rule-2); border-radius:10px; background:var(--panel-2); box-shadow:0 10px 28px rgba(0,0,0,.45);
+  font-size:12.5px; line-height:1.45; color:var(--ink-2); }
+.look-next .nxc-tdate { color:var(--ink); font-weight:600; margin-bottom:2px; }
+.look-next .nxc-tline { display:flex; align-items:center; gap:6px; }
+.look-next .nxc-tline svg > * { fill:var(--c, var(--accent)); }
+.look-next .nxc-tline b { margin-left:auto; padding-left:10px; color:var(--ink); font-variant-numeric:tabular-nums; }
+.look-next .nxc-tchg { margin-top:2px; font-size:12px; color:var(--ink-3); }
+.look-next .nxc-tchg.better { color:var(--good); }
+.look-next .nxc-tchg.worse { color:var(--sev-crit-ink, #EC6552); }
+.look-next .nxc-legend { display:flex; flex-wrap:wrap; gap:4px 6px; margin-top:8px; }
+.look-next .nxc-key { display:inline-flex; align-items:center; gap:7px; min-height:30px; padding:3px 10px 3px 8px; border:1px solid transparent;
+  border-radius:999px; background:transparent; color:var(--ink-2); font:500 12.5px/1.2 var(--f-ui); cursor:pointer; }
+.look-next .nxc-key svg > * { fill:var(--c, var(--accent)); }
+.look-next .nxc-key:hover { background:var(--panel); color:var(--ink); }
+.look-next .nxc-key:focus-visible { outline:2px solid var(--accent-dim); outline-offset:1px; }
+.look-next .nxc-key.is-off { color:var(--ink-3); text-decoration:line-through; }
+.look-next .nxc-key.is-off svg > * { fill:var(--ink-3); opacity:.5; }
+.look-next .nxc-empty { display:flex; align-items:center; justify-content:center; min-height:110px; border:1px dashed var(--rule);
+  border-radius:8px; font-size:12.5px; color:var(--ink-3); text-align:center; padding:0 12px; }
+@media (prefers-reduced-motion:reduce) { .look-next .nxc-s { transition:none; } }
+.look-next .nxc-bridge { fill:none; stroke:var(--c, var(--accent)); stroke-width:1.25; stroke-dasharray:3 4; opacity:.55; }
+
+/* Clickable status cards and trend tiles. A status card is a
+   link to the page behind it; a trend tile opens the rows its line counts
+   (nxListModal), then goes on to that page. */
+.look-next a.rag { color:inherit; text-decoration:none; cursor:pointer;
+  transition:border-color .15s ease, background-color .15s ease, transform .15s ease; }
+.look-next a.rag:hover { border-color:color-mix(in srgb, var(--st) 45%, var(--rule)); background:color-mix(in srgb, var(--panel-2) 55%, var(--surface)); }
+.look-next a.rag:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.look-next a.rag:active { transform:translateY(1px); }
+.look-next .rag-go { margin-top:auto; padding-top:8px; font:600 12.5px/1.3 var(--f-ui); color:var(--accent); }
+.look-next a.rag:hover .rag-go { text-decoration:underline; text-underline-offset:3px; }
+.look-next .repgrid .tile.is-drill { cursor:pointer; transition:border-color .15s ease; }
+.look-next .repgrid .tile.is-drill:hover { border-color:var(--rule-2); }
+.look-next .repgrid .tile.is-drill svg { cursor:crosshair; }
+.look-next .tile.is-flash { animation:nxflash 1.6s ease-out; }
+@keyframes nxflash { 0%, 30% { box-shadow:0 0 0 2px var(--accent); } 100% { box-shadow:0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) { .look-next .tile.is-flash { animation:none; outline:2px solid var(--accent); } }
+
+/* The list dialog. */
+.look-next .nx-list-note { margin:0 0 12px; color:var(--ink-2); font-size:13.5px; max-width:80ch; }
+.look-next .nx-list-bar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0 0 12px; }
+.look-next .nx-list-q { flex:1 1 220px; max-width:360px; height:34px; padding:0 12px; border-radius:8px; border:1px solid var(--rule-2);
+  background:var(--plane); color:var(--ink); font:400 13.5px/1 var(--f-ui); }
+.look-next .nx-list-q:focus { outline:none; border-color:var(--accent-dim); box-shadow:0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.look-next .nx-list-n { margin-left:4px; color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.look-next .nx-list-table { min-height:120px; }
+.look-next .nx-list-table td { white-space:normal; overflow-wrap:break-word; min-width:12ch; }
+.look-next .nx-list-table td:first-child { min-width:18ch; }
+.look-next .nx-list-table .nx-tablewrap { overflow-x:auto; }
+.look-next .nx-list-bar .nx-seg { max-width:100%; overflow-x:auto; }
+.look-next .nx-list-bar .nx-seg .btn { flex:none; white-space:nowrap; }
+.look-next .nx-list-table td.num, .look-next .nx-list-table .nx-flag { white-space:nowrap; overflow-wrap:normal; }
+/* The way on stays in view however long the list: pinned to the dialog's foot. */
+.look-next .nx-list-foot { position:sticky; bottom:-22px; z-index:1; display:flex; justify-content:flex-end; align-items:center; gap:12px;
+  margin:14px -22px -22px; padding:12px 22px; border-top:1px solid var(--rule); background:var(--panel); }
+
+/* This month's Patch Tuesday on Posture. */
+.look-next .rep-pt { margin-bottom:16px; }
+.look-next .pt-card-link { display:block; color:inherit; text-decoration:none; border-radius:8px; }
+.look-next .pt-card-link:focus-visible { outline:2px solid var(--accent); outline-offset:4px; }
+.look-next .pt-figs { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px 24px; }
+.look-next .pt-figs > div { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.look-next .pt-fig { font:700 26px/1.1 var(--f-ui); letter-spacing:-.02em; color:var(--ink); font-variant-numeric:tabular-nums; }
+.look-next .pt-fig.is-bad { color:var(--sev-crit-ink, #EC6552); }
+.look-next .pt-lab { font:600 13px/1.3 var(--f-ui); color:var(--ink-2); }
+.look-next .pt-sub { font-size:12.5px; color:var(--ink-3); overflow-wrap:anywhere; }
+.look-next .pt-head { margin:14px 0 0; padding-top:12px; border-top:1px solid var(--rule); color:var(--ink-2); font-size:14px; max-width:100ch; }
+.look-next .pt-card-link:hover .pt-head { color:var(--ink); }
+.look-next .pt-ai-tag { display:inline-block; margin-right:6px; padding:1px 6px; border:1px solid var(--rule); border-radius:3px; font-size:10.5px; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-2); vertical-align:1px; }
+@media (max-width: 640px) {
+  .look-next .nx-list-q { max-width:none; }
+  .look-next .nx-list-foot .nx-btn { width:100%; justify-content:center; }
+}
+/* On a phone the tile's title wins over its note, so "View list" fits. */
+@media (max-width: 640px) {
+  .look-next .repgrid .tile.is-drill .tile-head .tile-note { display:none; }
+}
+/* A status card's jump lands below the sticky top bar, not under it. */
+.look-next #rep-kev, .look-next #rep-eol { scroll-margin-top:76px; }
+
+/* Estate and findings on Posture: the asset count beside why
+   findings moved. Bars are sized against the larger of the start and end
+   totals; every bar has its signed number and words beside it. */
+.look-next .estate { display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(0, 1fr); gap:20px 28px; align-items:start; }
+.look-next .estate-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; margin:0 0 8px; }
+.look-next .estate-lab { font:600 13.5px/1.3 var(--f-ui); color:var(--ink); }
+.look-next .estate-verdict { margin:0 0 10px; color:var(--ink-2); font-size:13.5px; line-height:1.5; min-height:2.6em; }
+.look-next .estate-verdict b { color:var(--ink); font-weight:600; }
+.look-next .estate-tbl { width:100%; border-collapse:collapse; font-size:13px; }
+.look-next .estate-tbl th { text-align:left; font-weight:500; color:var(--ink-2); padding:6px 10px 6px 0; width:46%; }
+.look-next .estate-tbl .ef-n { display:block; font-size:11.5px; color:var(--ink-3); }
+.look-next .estate-tbl td { padding:6px 0; }
+.look-next .estate-tbl td.num { width:72px; padding-left:10px; text-align:right; font-variant-numeric:tabular-nums; color:var(--ink); white-space:nowrap; }
+.look-next .estate-tbl .ef-bar span { display:block; height:10px; border-radius:3px; background:var(--ink-3); }
+.look-next .estate-tbl tr.ef-base th { color:var(--ink); font-weight:600; }
+.look-next .estate-tbl tr.ef-base .ef-bar span { background:var(--accent); opacity:.75; }
+.look-next .estate-tbl tr.ef-gone .ef-bar span { background:var(--ink-3); }
+.look-next .estate-tbl tr.ef-fixed .ef-bar span { background:var(--good); }
+.look-next .estate-tbl tr.ef-moved .ef-bar span { background:transparent; border:1px dashed var(--ink-3); box-sizing:border-box; }
+.look-next .estate-tbl tr.ef-new .ef-bar span, .look-next .estate-tbl tr.ef-added .ef-bar span { background:var(--warn); }
+.look-next .estate-tbl tr.ef-base { border-top:1px solid var(--rule); }
+.look-next .estate-tbl tr.ef-base:first-child { border-top:0; }
+.look-next .estate-tbl tr.ef-gap td { padding:10px 0 2px; font-size:11px; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .rep-kev .rep-evid { min-width:200px; font-size:13px; }
+.look-next .rep-kev .rep-evid .dim { font-size:11.5px; }
+@media (max-width: 900px) { .look-next .estate { grid-template-columns:minmax(0, 1fr); } }
+.look-next .rep-kev .nx-cvebtn { white-space:nowrap; }
+
+/* Coverage: the figures in three bands by the job each tool
+   does, and a device table with one mark per tool, grouped the same way. */
+.look-next .cov-groups { display:flex; flex-direction:column; margin:0 0 16px; background:var(--panel);
+  border:1px solid var(--rule); border-radius:var(--radius); }
+.look-next .cov-group { display:grid; grid-template-columns:156px repeat(4, minmax(0, 1fr)); align-items:stretch; }
+.look-next .cov-group + .cov-group { border-top:1px solid var(--rule); }
+.look-next .cov-gh { display:flex; flex-direction:column; justify-content:center; gap:4px; margin:0; padding:16px 20px;
+  font:600 14px/1.3 var(--f-ui); color:var(--ink); border-right:1px solid var(--rule); }
+.look-next .cov-gh span { font:400 12.5px/1.3 var(--f-ui); color:var(--ink-3); }
+.look-next .cov-figs { display:contents; }
+.look-next .cov-fig { display:grid; grid-template-columns:auto minmax(0, 1fr); grid-template-rows:auto auto 1fr;
+  column-gap:10px; row-gap:3px; align-content:start; min-width:0; margin:0; padding:14px 16px; text-align:left;
+  background:transparent; border:0; border-radius:0; color:inherit; font:inherit; }
+.look-next .cov-fig + .cov-fig { box-shadow:inset 1px 0 0 var(--rule); }
+.look-next button.cov-fig { cursor:pointer; }
+.look-next button.cov-fig:hover { background:var(--panel-2); }
+.look-next button.cov-fig:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.look-next button.cov-fig[aria-pressed="true"] { background:var(--panel-2); box-shadow:inset 0 -2px 0 var(--accent); }
+.look-next .cov-fig + .cov-fig[aria-pressed="true"] { box-shadow:inset 1px 0 0 var(--rule), inset 0 -2px 0 var(--accent); }
+.look-next .cov-fig .kfig { grid-column:1; grid-row:1; font:700 26px/1.1 var(--f-ui); letter-spacing:-.02em;
+  font-variant-numeric:tabular-nums; color:var(--ink); }
+.look-next .cov-fig .kfig.pending { font-size:20px; color:var(--ink-3); }
+.look-next .cov-fig .kfig.alert { color:var(--bad); }
+.look-next .cov-fig .kfig.ok { color:var(--good, #2C9A69); }
+.look-next .cov-fig .nx-kdelta { grid-column:2; grid-row:1; align-self:center; min-height:0; font-size:11.5px; }
+.look-next .cov-fig .nx-kdelta .vs { display:none; }
+.look-next .cov-fig .klab { grid-column:1 / -1; grid-row:2; margin-top:2px; font:500 13.5px/1.3 var(--f-ui); color:var(--ink-2); }
+.look-next .cov-fig .knote { grid-column:1 / -1; grid-row:3; font:400 12px/1.4 var(--f-ui); color:var(--ink-3); }
+@media (max-width:1100px) {
+  .look-next .cov-group { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .look-next .cov-gh { grid-column:1 / -1; flex-direction:row; align-items:baseline; gap:10px; padding:12px 18px 4px; border-right:0; }
+  .look-next .cov-fig + .cov-fig { box-shadow:none; }
+}
+
+.look-next .cov-legend { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; margin:-4px 0 12px; font:400 12px/1.4 var(--f-ui); color:var(--ink-3); }
+.look-next .cov-lgtitle { font:600 11.5px/1 var(--f-ui); letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); }
+.look-next .cov-legend .cov-m { width:18px; height:18px; }
+.look-next .cov-legend .cov-m svg { width:13px; height:13px; }
+.look-next #lens { min-width:240px; max-width:360px; }
+/* A grouped dropdown's headings take the options' panel colour, not the
+   browser's default band (Coverage's Show menu). */
+.look-next .vmsel optgroup { background:var(--panel); color:var(--ink-3); font:600 12px/1.6 var(--f-ui); font-style:normal; }
+.look-next .vmsel optgroup option { background:var(--panel); color:var(--ink); font:400 13.5px/1.6 var(--f-ui); }
+.look-next .cov-lg { display:inline-flex; align-items:center; gap:6px; }
+.look-next .cov-lgnote { font-style:italic; }
+
+/* Coverage filters: four that combine, the active ones as
+   removable chips under the bar, and the refresh buttons in one menu. */
+.look-next .cov-bar #kind { min-width:140px; }
+.look-next .cov-bar #owner { min-width:180px; max-width:260px; }
+.look-next .cov-chips { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:-6px 0 14px; }
+.look-next .cov-chip { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 4px 0 12px; border-radius:14px;
+  background:var(--accent-bg); border:1px solid rgba(79,190,198,.35); color:var(--ink); font:500 12.5px/1 var(--f-ui); }
+.look-next .cov-chipx { display:inline-grid; place-items:center; width:22px; height:22px; padding:0; border:0; border-radius:50%;
+  background:none; color:var(--ink-2); font:400 16px/1 var(--f-ui); cursor:pointer; }
+.look-next .cov-chipx:hover, .look-next .cov-chipx:focus-visible { background:var(--panel-2); color:var(--ink); }
+.look-next .cov-clearall { height:28px; padding:0 10px; }
+.look-next .cov-menu { position:relative; }
+.look-next .cov-menu > summary { list-style:none; cursor:pointer; }
+/* A summary is a block by default: as a .btn its label sat at the top of the box. */
+.look-next .cov-menu > summary.btn { display:inline-flex; align-items:center; gap:6px; box-sizing:border-box; }
+.look-next .cov-menu > summary::-webkit-details-marker { display:none; }
+.look-next .cov-menu[data-empty="1"] > summary { opacity:.5; cursor:not-allowed; }
+.look-next .cov-menulist { position:absolute; right:0; top:calc(100% + 6px); z-index:30; display:flex; flex-direction:column; gap:6px;
+  width:290px; padding:10px; border:1px solid var(--rule-2); border-radius:var(--radius); background:var(--panel);
+  box-shadow:0 10px 30px rgba(0,0,0,.35); }
+.look-next .cov-menulist .nx-btn { justify-content:flex-start; width:100%; }
+.look-next .cov-menuhead { padding:4px 2px 0; font:600 13px/1.3 var(--f-ui); color:var(--ink); }
+.look-next .cov-menuhead ~ .cov-menuhead { margin-top:6px; padding-top:10px; border-top:1px solid var(--rule); }
+.look-next .cov-menurow { display:flex; gap:6px; }
+.look-next .cov-menurow .nx-btn { justify-content:center; height:34px; }
+.look-next .cov-refnote { padding:4px 2px 0; font:400 12px/1.4 var(--f-ui); color:var(--ink-3); }
+/* Column resizing: a handle on each header's right edge, a rule on hover,
+   focus or drag. */
+.look-next table.cov-tbl tr.cov-colrow th { position:sticky; }
+.look-next .cov-rsz { position:absolute; top:0; right:0; z-index:2; width:9px; height:100%; cursor:col-resize; touch-action:none; }
+.look-next .cov-rsz::after { content:""; position:absolute; top:22%; bottom:22%; right:3px; width:2px; border-radius:1px; background:transparent; }
+.look-next .cov-rsz:hover::after, .look-next .cov-rsz:focus-visible::after, .look-next .cov-rsz.on::after { background:var(--accent); }
+.look-next .cov-rsz:focus-visible { outline:none; }
+.look-next table.cov-tbl .cov-user { color:var(--ink-2); }
+
+/* Two header rows: the group row is a fixed height so the second row can
+   stick just under it. */
+.look-next table.cov-tbl tr.cov-grprow th { height:30px; padding-top:0; padding-bottom:0; box-sizing:border-box;
+  font:600 11.5px/30px var(--f-ui); letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); box-shadow:none; }
+.look-next table.cov-tbl th.cov-grp { text-align:left; }
+.look-next table.cov-tbl thead tr:not(.cov-grprow) th { top:30px; }
+.look-next table.cov-tbl td { padding-top:8px; padding-bottom:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.look-next table.cov-tbl { table-layout:fixed; min-width:1000px; }
+.look-next table.cov-tbl .cov-gs { padding-left:12px; box-shadow:inset 1px 0 0 var(--rule); }
+.look-next table.cov-tbl thead tr:not(.cov-grprow) th.cov-gs { box-shadow:inset 1px 0 0 var(--rule), inset 0 -1px 0 var(--rule-2); }
+.look-next table.cov-tbl th.cov-tool, .look-next table.cov-tbl td.cov-mk { text-align:center; padding-right:10px; }
+.look-next table.cov-tbl .cov-ip { font-variant-numeric:tabular-nums; }
+.look-next table.cov-tbl .cov-os, .look-next table.cov-tbl .cov-own { color:var(--ink-2); }
+.look-next table.cov-tbl tbody tr:hover { background:rgba(255,255,255,.03); }
+
+/* The marks. Shape carries the meaning as well as colour. */
+.look-next .cov-m { display:inline-grid; place-items:center; width:22px; height:22px; border-radius:50%; vertical-align:middle; }
+.look-next .cov-m svg { fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+.look-next .cov-ok { color:var(--good, #2C9A69); background:rgba(44,154,105,.14); }
+.look-next .cov-part { color:var(--ink-2); }
+.look-next .cov-warn { color:var(--warn, #D9A03A); background:rgba(217,160,58,.14); }
+.look-next .cov-warn svg { stroke-width:2.6; }
+.look-next .cov-bad { color:var(--bad); background:rgba(240,117,101,.14); }
+.look-next .cov-off { color:var(--ink-3); }
+.look-next .cov-na { color:var(--ink-3); opacity:.7; }
+.look-next .cov-wait { color:var(--ink-3); }
+.look-next .cov-wait svg { stroke-width:3; }

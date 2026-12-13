@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Page not found{% endblock %}
+
+{% block content %}
+{# A page that does not exist, inside the shell: it used to be
+   the raw JSON {"detail":"Not Found"}. API paths still answer in JSON. #}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Page not found</h1></div>
+    <p class="nx-sub">There is no page at <b>{{ missing_path }}</b>. It may have moved in a restructure, or the link has a typo.</p>
+  </div>
+</header>
+
+<section class="tile">
+  <div class="tile-head"><h2>Where to go instead</h2></div>
+  <div class="stats">
+    {% for group, items in nav %}
+      {% for key, label, href in items %}
+        <div class="statrow"><span class="statlab"><a href="{{ href }}">{{ label }}</a></span>
+          <span class="statlab" style="text-align:right">{{ group }}</span></div>
+      {% endfor %}
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

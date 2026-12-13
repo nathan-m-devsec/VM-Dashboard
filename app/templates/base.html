@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Exposure Wall{% endblock %} · Exposure Dashboard</title>
+{# Inline, so there is no file to serve and no request to make. Without any icon
+   the browser asked for /favicon.ico on every page load and got a 404 -- the
+   only console error anywhere on the site, which is exactly the noise that hides
+   the next real one. A shield in the board's own accent and plane colours. #}
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230A100F'/%3E%3Cpath d='M16 5l9 3.5v6.5c0 5.6-3.8 10.4-9 12-5.2-1.6-9-6.4-9-12V8.5z' fill='none' stroke='%234FBEC6' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpath d='M11.5 16l3.2 3.2 6-6.2' fill='none' stroke='%234FBEC6' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+{# Fonts are served from here, not Google Fonts: a page
+   view no longer tells Google who looked. A face downloads only when a page
+   uses it, so one file covers both looks (Archivo, or Inter for "next"). #}
+<link rel="stylesheet" href="/static/fonts/fonts.css?v={{ assets_version }}">
+<link rel="stylesheet" href="/static/style.css?v={{ assets_version }}">
+{% block head %}{% endblock %}
+{% if look == "next" %}
+{# Last, so it wins over style.css and vm.css without !important. #}
+<link rel="stylesheet" href="/static/look.css?v={{ assets_version }}">
+{# Before first paint, so an opened rail does not flash shut on every page load.
+   Open by default on a wide window: a first-time
+   reader needs the page names, not eighteen icons. Under 1100px an open rail
+   lies over the page, so it starts closed there. Closing it is remembered. #}
+<script nonce="{{ csp_nonce }}">
+(function () {
+  var kept = null;
+  try { kept = localStorage.getItem('nx.rail'); } catch (e) { /* defaults */ }
+  var mq = window.matchMedia && window.matchMedia('(min-width: 1101px)');
+  var wide = mq && mq.matches;
+  if (kept === 'open' || (kept !== 'closed' && wide)) document.documentElement.dataset.rail = 'open';
+  /* A window narrowed past 1100px closes a rail that was only open by
+     default (it would lie over the page); widened again, it reopens. A rail
+     someone opened or closed themselves stays as they left it. */
+  if (mq && mq.addEventListener) mq.addEventListener('change', function (e) {
+    var k = null;
+    try { k = localStorage.getItem('nx.rail'); } catch (err) { /* defaults */ }
+    if (k) return;
+    if (e.matches) document.documentElement.dataset.rail = 'open';
+    else delete document.documentElement.dataset.rail;
+  });
+})();
+</script>
+{% endif %}
+</head>
+<body{% if look == "next" %} class="look-next"{% endif %}>
+
+{# The tools at the top right, shared by both shells so the AI button, the CVE
+   lookup and the clock behave the same whichever look a page is in. #}
+{% set tools %}
+  <div class="tbtools">
+    {# The AI chat page (templates/chat.html). A link, not a pop-out: a full
+       page reads better than a drawer. Old #brief= / #ask= links
+       and the B key still work (static/brief.js sends them here). #}
+    {# In the new look the rail marks the chat page as current, so the button does not as well. #}
+    <a class="tbsearch" id="brief-btn" href="/chat"{% if view == "chat" and look != "next" %} aria-current="page"{% endif %}
+       aria-label="AI chat: summarise today, what to prioritise, or ask about the board"
+       title="AI chat: summarise today, what to prioritise, or ask about the board  ( B )">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+        <path d="M8 1.2 9.5 6.5 14.8 8 9.5 9.5 8 14.8 6.5 9.5 1.2 8 6.5 6.5Z" fill="currentColor"/>
+      </svg>
+      <span>AI</span>
+    </a>
+    {% if vm_mounted %}
+    <button type="button" class="tbsearch" id="cvesearch-btn"
+            data-api="{{ vm_mount }}/api/cve-lookup"
+            aria-label="Search Rapid7 for CVEs" title="Is Rapid7 reporting it? Search CVEs  ( / )">
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
+        <circle cx="6.8" cy="6.8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M10.3 10.3 14.2 14.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <span>CVE</span>
+    </button>
+    {% endif %}
+    <div class="clock" id="clock">—</div>
+  </div>
+{% endset %}
+
+{% if look == "next" %}
+{% from "_icons.html" import icon %}
+{# NEW LOOK, for every page: main.LOOK, passed to every page as
+   `look` (a page could still override it with a set). A thin bar across the top, and the
+   pages in a rail down the left that opens into named groups -- the same
+   grouping as the old two-row nav, so nothing has moved, only where it sits. #}
+<header class="nx-top">
+  {# Phones only (look.css): the rail is hidden there, and this opens it. #}
+  <button type="button" class="nx-iconbtn nx-menubtn" id="nx-menubtn" aria-controls="nx-rail" aria-expanded="false"
+          aria-label="Menu">{{ icon("rail") }}</button>
+  <a class="nx-brand" href="/">
+    <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true" focusable="false">
+      <path d="M16 4l10 3.8v7.2c0 6.2-4.2 11.4-10 13-5.8-1.6-10-6.8-10-13V7.8z" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M11.5 16l3.2 3.2 6-6.2" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <b>Exposure Dashboard</b><span>Threat Intel &amp; Vulnerability Management</span>
+  </a>
+  {% if mock %}<span class="mockbadge" title="Inventory is seeded; feeds are live">Mock inventory · live feeds</span>{% endif %}
+  {{ tools }}
+</header>
+
+<nav class="nx-rail" id="nx-rail" aria-label="Pages">
+  <button type="button" class="nx-goto" id="nx-goto" aria-keyshortcuts="Control+K" data-tip="Go to…  Ctrl K">
+    {{ icon("search") }}<span class="nx-l">Go to…</span><kbd class="nx-l">Ctrl K</kbd>
+  </button>
+  <div class="nx-groups">
+    {% for group, items in nav %}
+    <div class="nx-group">
+      <div class="nx-gl">{{ group }}</div>
+      {% for key, label, href in items %}
+      <a class="nx-link" href="{{ href }}" data-tip="{{ label }}" data-group="{{ group }}"{% if view == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span class="nx-l">{{ label }}</span>{% if key == "tracked" and tracked_new %}<span class="nx-badge" title="{{ tracked_new }} with new developments">{{ tracked_new }}</span>{% endif %}</a>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  <button type="button" class="nx-railbtn" id="nx-railbtn" aria-controls="nx-rail" aria-expanded="false"
+          aria-keyshortcuts="Control+\" data-tip="Open the menu  Ctrl \">
+    {{ icon("rail") }}<span class="nx-l">Collapse</span><kbd class="nx-l">Ctrl \</kbd>
+  </button>
+</nav>
+{% else %}
+<div class="topbar">
+  {# One fixed name for the product. It reads across two lines so it can sit
+     beside a two-row nav without forcing the bar wider; which half you are in is
+     already answered by the group labels and the active tab. #}
+  <div class="brand"><b>Exposure Dashboard</b><span>Threat Intel and<br>Vulnerability Management</span></div>
+  {% if mock %}<span class="mockbadge" title="Inventory is seeded; feeds are live">Mock inventory · live feeds</span>{% endif %}
+  {# Two labelled strips rather than one row of fourteen tabs. The label is what
+     makes the split legible: without it the reader has to infer the grouping
+     from the tab names, which is exactly the work the nav should be doing. #}
+  <div class="topnav">
+    {% for group, items in nav %}
+    <nav class="tabgroup" aria-label="{{ group }}">
+      <span class="tglabel">{{ group }}</span>
+      <span class="tabs">
+        {% for key, label, href in items %}
+        <a href="{{ href }}"{% if view == key %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </span>
+    </nav>
+    {% endfor %}
+  </div>
+  {# The CVE search sits beside the clock so it is in the same place on every
+     page -- "is Rapid7 reporting this?" comes up wherever you happen to be.
+     Only when the VM half is mounted: it is that half that holds the sweeps and
+     talks to the console. #}
+  {{ tools }}
+</div>
+{% endif %}
+
+{# <main> and a page-level <h1>, both for assistive tech. Every page started at
+   h2 (the tile heads), so a screen reader's heading list had no top and its
+   landmark list had no "main" to jump to past the fourteen nav links.
+
+   The h1 is visually hidden ON PURPOSE. A drawn title was tried: it cost ~38px
+   above the data on every page and only repeated the highlighted nav tab, which
+   already answers "where am I" for anyone who can see it.
+
+   A new-look page draws its own title in its header (the trial's page heading,
+   with the actions beside it), so the hidden one is left out there: one h1. #}
+<main class="view{% if look == 'next' %} nx-main{% endif %}">
+{% if look != "next" %}<h1 class="vh">{{ self.title() }}</h1>{% endif %}
+{# The last refresh went wrong. On every page, silent when all is well;
+   look.js nxRefreshAlert() fills it from /api/run/alert. #}
+{% if look == "next" %}<div class="nx-acc nx-refalert" id="refresh-alert" role="status" hidden>
+  <span class="nx-acc-word" id="refalert-word"></span><span class="nx-acc-text" id="refalert-text"></span>
+  <a class="nx-acc-go" href="/collection">Collection</a>
+  <button type="button" class="nx-refalert-x" id="refalert-x" aria-label="Hide until something else goes wrong" title="Hide until something else goes wrong">&times;</button>
+</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true" aria-label="Detail"></aside>
+<div class="tooltip" id="tip"></div>
+
+{# COLLAPSED BY DEFAULT. This is standing methodology -- scope, sources, what the
+   board does not cover -- which is worth reading once and is furniture every
+   time after. Left open it ran to roughly fifteen lines under every table on
+   every page.
+
+   <details>, not a tooltip: it is prose, not a label. A hover box this size
+   cannot be read comfortably, closes when the pointer drifts, and is reachable
+   by neither keyboard nor touch. A native disclosure is keyboard-operable and
+   open-able on a phone for free, and the text stays in the DOM for find-on-page
+   and for anything that ignores our CSS.
+
+   The summary names what is inside rather than saying "more", because the one
+   thing in here somebody must not miss is an ABSENCE -- there is no server
+   patch source at all -- and "limits" is the word that makes a reader open
+   it. #}
+<div class="footnote">
+  <details class="fnote">
+    <summary>Scope, sources and limits</summary>
+  {% block footnote %}
+  <b>Advisory only.</b> Nothing on this board remediates, raises a ticket or notifies anyone.
+  Every recommendation is for a human to action. Patch state and remediation live on the
+  <a class="src" href="{{ vm_link[0] }}">{{ vm_link[1] }}</a> side of this dashboard.
+  {% endblock %}
+  {% if mock %}
+  <br><b>Fictional estate:</b> hosts, scanner findings, patching, integration records, and Acme incident actions are demo data.
+  <b>Public intelligence:</b> advisories, CVEs, EPSS scores, and KEV entries come from public feeds. Written examples and fictional incident notes are labelled in the dashboard.
+  {% else %}
+  <br><b>Live inventory.</b> Assets, installed software and scan coverage come from the
+  UK/EU Rapid7 InsightVM Security Console over a certificate-pinned connection, using a
+  read-only account. Advisories, CVEs, EPSS scores and KEV entries are collected live from
+  NVD, FIRST, CISA, Red Hat, the Kubernetes CVE feed, the GitHub Advisory Database, Jenkins,
+  NCSC and ransomware.live. <b>No seeded or synthetic hosts are present.</b>
+  <b>Scope:</b> UK/EU only — the US console and both cloud tenants are not yet collected, so
+  this board does not describe the whole estate.
+  {% endif %}
+  <br><b>No vendor on this board is depicted as compromised.</b> Sub-processor rows show
+  watchlist state only — whether a collected feed item named that vendor. Leak-site data is
+  aggregated to sector level at collection and victim names are discarded before storage.
+  <br>Palette validated for colour-vision deficiency; every state carries a text label as well
+  as a colour.
+  </details>
+</div>
+
+<script src="/static/wall.js?v={{ assets_version }}"></script>
+{% if vm_mounted %}<script src="/static/cvesearch.js?v={{ assets_version }}"></script>{% endif %}
+<script src="/static/brief.js?v={{ assets_version }}"></script>
+{% if look == "next" %}<script src="/static/look.js?v={{ assets_version }}"></script>{% endif %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

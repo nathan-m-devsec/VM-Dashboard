@@ -1,0 +1,1176 @@
+{% extends "base.html" %}
+{% block title %}Collection{% endblock %}
+
+{#
+  Built around what the page is FOR: "is this board current, and if not,
+  which button fixes it". Not tiles split the way the code is split (threat
+  intel / vuln management), not competing "run everything" buttons that each
+  run a different subset, and not buttons that live on other pages.
+
+  So the full refresh IS the page, drawn as a loading bar of what is being run
+  and collected as it happens: a track of all eighteen steps sized by how long
+  each takes, a tile per step saying what it got, and a live log of every step
+  and every feed as it lands. The per-source list and the explanations are
+  folded away underneath.
+#}
+
+{% block content %}
+{# Run full refresh / Re-resolve stay in the refresh panel below, beside the
+   progress track they start: on this page that panel is the main feature. #}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Collection</h1></div>
+    <p class="nx-sub">Is this board current, and if not, which button fixes it</p>
+  </div>
+</header>
+
+<section class="tile fx-status" aria-label="Is this board current">
+  <div class="fx-verdict">
+    <div class="fx-hero" id="fx-hero">—</div>
+    <div class="fx-why" id="fx-why">Checking every input…</div>
+  </div>
+  <div class="fx-pills">
+    <span class="chip c-plain" id="fx-vpn" title="Asks the UK console directly, at most once a minute">VPN: checking…</span>
+    {# Said in words, not left for the ages to imply: with the switch off,
+       every age on this page only grows until somebody presses a button. #}
+    {% if not auto_refresh %}
+    <span class="chip c-plain" title="No daily run and no catch-up on start-up. To resume, set EW_AUTO_REFRESH=true in .env and restart.">Automatic refresh is paused</span>
+    {% else %}
+    <span class="chip c-plain" title="The full refresh runs on the server every day at {{ refresh_at }} UK time, whether or not anyone has this page open. Open it while it runs to watch.">Runs daily at {{ refresh_at }}</span>
+    {% endif %}
+  </div>
+</section>
+
+{# The Rapid7 estate gate's refusal, filled by loadEstate(). #}
+<section class="tile fx-estate" id="fx-estate" aria-label="Rapid7 estate sweep refused" hidden>
+  <div class="fx-estate-text" id="fx-estate-text"></div>
+  <button class="btn" id="fx-estate-accept" type="button">Accept the new count</button>
+  <div class="fx-estate-msg" id="fx-estate-msg" role="status" aria-live="polite"></div>
+</section>
+
+<section class="tile fx-panel" aria-label="Full refresh">
+  <div class="fx-panel-head">
+    <div class="fx-panel-titles">
+      <div class="fx-kicker" id="fx-kicker">Full refresh</div>
+      <div class="fx-title" id="fx-title">—</div>
+      <div class="fx-subtitle" id="fx-subtitle"></div>
+    </div>
+    <div class="fx-panel-actions">
+      <button class="btn" id="run-reresolve"
+              title="Re-match and re-score against the estate already loaded, without re-collecting the feeds">Re-resolve only</button>
+      {# Chained on the SERVER, so closing the tab or the laptop lid does not
+         abandon it halfway (app/jobs/morning.run_full). #}
+      <button class="btn btn-primary fx-big" id="run-full">Run full refresh</button>
+    </div>
+  </div>
+
+  <div class="fx-single" id="fx-single" role="status" hidden></div>
+
+  <div class="fx-trackwrap">
+    <div class="fx-track" id="fx-track" role="progressbar" aria-label="Full refresh progress"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+    <div class="fx-pct" id="fx-pct">—</div>
+  </div>
+
+  <div class="fx-steps" id="fx-steps"></div>
+
+  <div class="fx-logwrap">
+    <div class="fx-loghead"><span>Live log</span><span id="fx-lognote"></span></div>
+    <ol class="fx-log" id="fx-log" aria-live="polite"></ol>
+  </div>
+</section>
+
+<section class="tile fx-fold" style="margin-bottom:14px">
+  <details class="fx-details" id="fx-srcdetails" data-remember="fx-sources-open">
+    <summary>Every source <span class="fx-sumnote" id="fx-srcnote">—</span></summary>
+    <div id="fx-sources" class="fx-sources"><div class="loading">Loading…</div></div>
+  </details>
+</section>
+
+<section class="tile fx-fold">
+  <details class="fx-details" id="fx-details" data-remember="fx-details-open">
+    <summary>Details: data as of, budgets, commands, and why the order matters</summary>
+
+    <h3>Every input, and when each last produced data</h3>
+    <div class="tablewrap">
+      <table class="grid wide">
+        <thead><tr>
+          <th>Input</th><th>What it is</th><th>We collected</th>
+          <th>Data is as of</th><th>Budget</th><th></th>
+        </tr></thead>
+        <tbody id="freshbody"><tr><td colspan="6" class="loading">Loading…</td></tr></tbody>
+      </table>
+    </div>
+    <p class="fx-note">
+      <b>We collected</b> is when this app last went and fetched the thing.
+      <b>Data is as of</b> is how current the thing it fetched actually is. They are
+      different questions: a console sweep that finished ten minutes ago still reports
+      hosts Rapid7 last scanned weeks earlier, and only the second column says so.
+      A row is stale on whichever of the two is worse. The headline is the
+      <b>oldest</b> input the board cannot do without, not the newest thing that happened.
+    </p>
+    <p class="fx-note">
+      Console sweeps are not marked stale on age alone: one being hours old is
+      expected, and it is only stale when the estate has moved on since.
+    </p>
+
+    <h3>The same steps from a terminal</h3>
+    <p class="fx-note">For when the server is the part that is broken.</p>
+    <div id="fx-cmds"></div>
+
+    <h3>Why the order matters</h3>
+    <p class="fx-note">
+      The estate is swept first because every percentage on this board counts
+      hosts: resolve before pulling assets and the wall describes yesterday's
+      estate while looking exactly as confident. Checkmarx comes before the
+      collect because the malicious-package lane matches against it. The console
+      sweeps come after the pipeline, never alongside it: they share one lock,
+      because a sweep running during the NVD pull loses its console read.
+      Reconcile and the checks run last, because they compare what everything
+      above produced.
+    </p>
+  </details>
+</section>
+
+{# Does the board agree with what it can be checked against (
+   app/jobs/accuracy_check.py): KEV findings against Rapid7, and PHP host by
+   host. Opens itself when there is something red. #}
+<section class="tile fx-fold" aria-label="Accuracy check" style="margin-bottom:14px">
+  <details class="fx-details" id="ac-details">
+    <summary>Accuracy check <span class="fx-sumnote" id="ac-note">—</span></summary>
+    <div id="ac-body"><div class="loading">Loading…</div></div>
+  </details>
+</section>
+
+{# OpenAI calls and tokens per feature (app/core/ai_usage.py).
+   Read-only, tokens only: no price is configured, so no cost is shown. #}
+<section class="tile fx-fold" aria-label="AI usage" style="margin-bottom:14px">
+  <details class="fx-details" id="ai-details">
+    <summary>AI usage <span class="fx-sumnote" id="ai-note">—</span></summary>
+    <div id="ai-body"><div class="loading">Loading…</div></div>
+  </details>
+</section>
+
+{# Moving to a new machine, from the browser (app/core/transfer.py):
+   infra start the server empty, and the person who knows the data brings the
+   history across from here. Opens itself on a server that is waiting for one. #}
+<section class="tile fx-fold tx" aria-label="Move to a new server">
+  <details class="fx-details" id="tx-details">
+    <summary>Move to a new server <span class="fx-sumnote" id="tx-note">—</span></summary>
+    <div class="tx-grid">
+      <div class="tx-step">
+        <h3>1 · On the old machine: download its history</h3>
+        <p class="fx-note">One zip holding the database, the asset notes, the trend history
+          and how long each failing patch has been failing. Everything else, a full
+          refresh collects again.</p>
+        <p class="fx-note"><b>It holds live estate data.</b> Keep it on this machine or the
+          internal network: never email, Teams, OneDrive or SharePoint. Delete it once the
+          import is done.</p>
+        <div class="tx-actions">
+          <button class="btn" id="tx-export">Download history</button>
+          <a class="btn" id="tx-save" hidden download>Save</a>
+        </div>
+        <div class="tx-msg" id="tx-export-msg" role="status" aria-live="polite"></div>
+      </div>
+      <div class="tx-step">
+        <h3>2 · On the new server: import it</h3>
+        <p class="fx-note" id="tx-state">Checking…</p>
+        <div class="tx-actions">
+          <input type="file" id="tx-file" accept=".zip,application/zip" hidden aria-label="The history zip">
+          <button class="btn" id="tx-pick" disabled>Choose the zip…</button>
+        </div>
+        <div class="tx-progress" id="tx-progress" hidden>
+          <progress id="tx-bar" max="100" value="0" aria-label="Upload progress"></progress>
+          <span class="tx-pct" id="tx-pct"></span>
+        </div>
+        <div class="tx-msg" id="tx-import-msg" role="status" aria-live="polite"></div>
+        <div id="tx-compare" hidden>
+          <div class="tablewrap">
+            <table class="grid tx-table">
+              <thead><tr><th></th><th>In the upload</th><th>On this server now</th></tr></thead>
+              <tbody id="tx-rows"></tbody>
+            </table>
+          </div>
+          <p class="fx-note">Importing replaces this server's database with the upload's, and
+            its asset notes with the upload's notes. Trend days and first-seen dates are merged,
+            keeping the earlier date. This server's own copy is set aside first.</p>
+          <div class="tx-actions">
+            <button class="btn" id="tx-go">Import into this server</button>
+            <button class="btn btn-quiet" id="tx-cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <h3>3 · Then</h3>
+    <p class="fx-note">Run a full refresh (top of this page) to bring everything current. When
+      it is green, check a decision records your name rather than "unidentified".</p>
+  </details>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/transfer.js?v={{ assets_version }}"></script>
+<script nonce="{{ csp_nonce }}">
+/* EW_AUTO_REFRESH. False: nothing runs on a schedule, so no row may claim to. */
+const AUTO = {{ auto_refresh | tojson }};
+
+/* ---------------------------------------------------------------- the list
+
+   Every source on one list, grouped by what it feeds rather than by which half
+   of the code fetches it. Each row reads either a threat-intel input from
+   /api/freshness (`fresh`, keyed by its resource key) or a vuln-management
+   cache from /vmapi/api/source-status (`vm`, keyed by source).
+
+   `run` is the row's Refresh button: the key of the full-refresh step that
+   refreshes it, started on its own through /api/run/stage/<key> -- the same
+   job its tile on the panel starts, so either way the panel draws it. A row
+   produced by another step has no
+   button of its own and says which one refreshes it (`via`) -- a second button
+   for the same job would just be a second way to start it. A key either side
+   reports that is NOT listed here still appears, under "Other", so a new
+   source can never be silently missing from the page. */
+const VIA_PIPELINE = 'Collect and re-resolve';
+const LIST = [
+  { group: 'Estate', rows: [
+    { name: 'Rapid7 estate sweep', fresh: 'inventory', run: 'inventory', vpn: true },
+    { name: 'Rapid7 assets', what: 'Exposure counts, owner and criticality for every console asset', vm: 'rapid7', via: 'Rapid7 estate sweep' },
+    { name: 'Console scan recency', fresh: 'console_scan', via: "Rapid7's scans" },
+  ]},
+  { group: 'Patching and assets', rows: [
+    { name: 'NinjaOne patches', what: 'Patch state for every managed device', vm: 'ninja', run: 'ninja' },
+    { name: 'Freshservice assets', what: 'The asset register', vm: 'freshservice', run: 'freshservice' },
+    { name: 'ManageEngine servers', what: 'Server agents, scans, missing patches and deployment tasks (Cloud Ops)', vm: 'manageengine', run: 'manageengine' },
+    { name: 'CrowdStrike sensors', what: 'Which machines have a Falcon sensor, its version and last check-in (read-only)', vm: 'crowdstrike', run: 'crowdstrike' },
+  ]},
+  { group: 'Code', rows: [
+    { name: 'Checkmarx packages', what: 'Every dependency in every scanned project', vm: 'checkmarx', run: 'checkmarx' },
+    { name: 'Malicious versions (OSV)', what: 'Known-malicious releases in that inventory', vm: 'osv', run: 'osv' },
+  ]},
+  { group: 'Threat intel', rows: [
+    { name: 'Collect and re-resolve', fresh: 'pipeline', run: 'pipeline',
+      what: 'Collects every feed, then re-matches the estate. Refreshes the six rows below.' },
+    { name: 'Advisory and news feeds', fresh: 'feeds', via: VIA_PIPELINE },
+    { name: 'CVE corpus', fresh: 'nvd', via: VIA_PIPELINE },
+    { name: 'Known exploited (KEV)', fresh: 'kev', via: VIA_PIPELINE },
+    { name: 'EPSS scores', fresh: 'epss', via: VIA_PIPELINE },
+    { name: 'Resolved findings', fresh: 'findings', via: VIA_PIPELINE },
+    { name: 'Action queue', fresh: 'queue', via: VIA_PIPELINE },
+  ]},
+  { group: 'Console sweeps', vpn: true, rows: [
+    { name: 'Old vulns', what: 'Findings open 90 days or more', vm: 'aged', run: 'aged', vpn: true },
+    { name: 'Patch Tuesday', what: 'Findings from the last six months', vm: 'pt', run: 'pt', vpn: true },
+    { name: 'New vulns', what: 'Vulnerabilities published in the last year', vm: 'fresh', run: 'fresh', vpn: true },
+    { name: 'Fix resolution', what: 'The fix for everything the three sweeps above hold', vm: 'solutions', run: 'solutions', vpn: true },
+  ]},
+  { group: 'Checks', rows: [
+    { name: 'Reconcile against the console', fresh: 'reconcile', run: 'reconcile', vpn: true },
+    { name: 'End-of-life check', fresh: 'eol-check', run: 'eol-check' },
+    { name: "Re-resolve with today's Rapid7", what: 'The board again, once reconcile and the sweeps are current',
+      fresh: 'findings', run: 're-resolve' },
+    { name: 'Absence audit', fresh: 'audit-absent', run: 'audit-absent' },
+    { name: 'Accuracy check', fresh: 'accuracy-check', run: 'accuracy-check' },
+    { name: 'Patch Tuesday breakdown', what: "Microsoft's monthly releases against our hosts (Reports)",
+      fresh: 'patch-tuesday', run: 'patch-tuesday' },
+  ]},
+];
+/* Each full-refresh step's own source, for a step never run from here: the
+   tile then says when that source was last updated by other means. */
+const STEP_SOURCE = {
+  rapid7: 'vm:rapid7', ninja: 'vm:ninja', freshservice: 'vm:freshservice', manageengine: 'vm:manageengine',
+  inventory: 'fresh:inventory', checkmarx: 'vm:checkmarx', pipeline: 'fresh:pipeline',
+  osv: 'vm:osv', reconcile: 'fresh:reconcile', aged: 'vm:aged', pt: 'vm:pt',
+  fresh: 'vm:fresh', solutions: 'vm:solutions', 'eol-check': 'fresh:eol-check',
+  're-resolve': 'fresh:pipeline', 'audit-absent': 'fresh:audit-absent',
+  'accuracy-check': 'fresh:accuracy-check',
+};
+/* A step this long gets asked about before it starts from a single click. */
+const ASK_OVER_S = 300;
+/* Steps that pull from a vendor's API. With the console (VPN) steps, these
+   ask before one click starts them, whatever their length: a stray click on
+   a busy page should not start a real job. Host-only steps still start
+   straight away unless they are long. */
+const VENDOR_STEPS = new Set(['ninja', 'freshservice', 'manageengine', 'crowdstrike', 'checkmarx']);
+
+/* What /api/run/status calls each host job, for "X is running". */
+const JOB_LABEL = {
+  full: 'Full refresh', morning: 'Morning refresh', stage: 'One step', inventory: 'Rapid7 estate sweep',
+  pipeline: 'Collect and re-resolve', reconcile: 'Reconcile against the console',
+  'eol-check': 'End-of-life check', 'audit-absent': 'Absence audit',
+  'accuracy-check': 'Accuracy check',
+};
+const STEP_JOB = { 'pipeline-skip-collect': 'pipeline' };
+const COMPOSITES = ['full', 'morning', 'stage'];
+
+let FRESH = null;       // /api/freshness
+let VM = null;          // source -> /vmapi/api/source-status row
+let VM_ERR = null;      // why the VM half could not be read, if it could not
+let STATUS = null;      // /api/run/status
+let LIVE = null;        // /api/run/live
+let VPN = null;         // /api/vpn
+const MSGS = {};        // step key -> {text, kind}: why a start was refused, kept across re-renders
+
+/* A host job writes its JobRun row only once it has started -- after the
+   day's database copy -- so for a few seconds after the POST the server
+   honestly reports nothing running. Trusting that left the page looking idle
+   at the start of a run. The grace window covers that gap and no more. */
+const START_GRACE_MS = 30000;
+let STARTED = null;     // {job, at}
+/* Set synchronously on the first click, before anything is awaited (the VPN
+   check, the confirm, the request): otherwise a double click gets two clicks
+   through the gap between "clicked" and "the server said started", and two
+   full refreshes run. The server refuses the second too; this stops the
+   page from even asking. */
+let STARTING = false;
+/* Why the last Run full refresh / Re-resolve press was refused, shown on the
+   panel's status line for a few seconds (tiles show their own). */
+let NOTICE = null;      // {text, until}
+
+/* ---------------------------------------------------------------- helpers */
+
+const utc = (s) => (s ? new Date(/Z$|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z') : null);
+function ago(date) {
+  if (!date) return '—';
+  const s = (Date.now() - date) / 1000;
+  if (s < 90) return 'just now';
+  const m = s / 60;
+  if (m < 60) return `${Math.round(m)} min ago`;
+  const h = m / 60;
+  if (h < 36) return `${Math.round(h)} h ago`;
+  return `${Math.round(h / 24)} days ago`;
+}
+function dur(secs) {
+  if (secs == null || !isFinite(secs)) return '';
+  const s = Math.max(0, Math.round(secs));
+  if (s < 90) return `${s}s`;
+  const m = Math.round(s / 60);
+  return m < 90 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+const sinceSecs = (stampStr) => (stampStr ? (Date.now() - utc(stampStr)) / 1000 : 0);
+function stamp(date) {
+  return date ? date.toLocaleString('en-GB',
+    { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+}
+function clock(date) {
+  return date ? date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+}
+function budget(hours) {
+  if (hours >= 24) {
+    const d = Math.round(hours / 24);
+    return d === 1 ? '1 day' : `${d} days`;
+  }
+  return `${hours}h`;
+}
+
+function runningComposite() {
+  const jobs = (STATUS && STATUS.jobs) || {};
+  return COMPOSITES.find((j) => (jobs[j] || {}).status === 'running') || null;
+}
+function graceJob() {
+  return STARTED && (Date.now() - STARTED.at) < START_GRACE_MS ? STARTED.job : null;
+}
+/* Whatever is running anywhere. One at a time: every button and tile waits
+   while anything does. */
+function busy() {
+  return STARTING || runningComposite() || (STATUS && STATUS.running) || graceJob();
+}
+/* The step currently in flight, so its row button and tile say so. */
+function activeAction() {
+  const comp = runningComposite();
+  if (comp) {
+    const p = (STATUS.jobs[comp] || {}).progress;
+    return p ? p.stage : (STARTED && STARTED.stage) || null;
+  }
+  if (STATUS && STATUS.running) return STATUS.running;
+  return STARTED ? STARTED.stage || STARTED.job : null;
+}
+
+/* A source's freshness by its LIST id ('vm:ninja' / 'fresh:inventory'). */
+function sourceInfo(id) {
+  if (!id) return null;
+  if (id.startsWith('vm:')) {
+    const v = VM && VM[id.slice(3)];
+    return v ? { at: utc(v.fetched_at), stale: !!v.stale } : null;
+  }
+  const r = FRESH && (FRESH.resources || []).find((x) => x.key === id.slice(6));
+  return r ? { at: utc(r.collected_at || r.data_as_of), stale: !!r.stale } : null;
+}
+
+/* ------------------------------------------------------------------ status */
+
+/* The page's one verdict. It used to read "5 stale" here,
+   "12 of 25 stale" on the fold and "All 18 steps ok" on the panel, three
+   answers to what looked like one question. The headline is the critical
+   inputs; the line under it gives the overall count and the last full
+   refresh, and the panel below talks only about how each step last ran. */
+function staleCounts() {
+  const staleIntel = (FRESH.resources || []).filter((r) => r.stale).length;
+  const staleVm = Object.values(VM || {}).filter((v) => v.stale).length;
+  return { stale: staleIntel + staleVm, total: (FRESH.resources || []).length + Object.keys(VM || {}).length };
+}
+
+function paintHero() {
+  const hero = $('#fx-hero'), why = $('#fx-why');
+  if (!FRESH) return;
+  const { stale, total } = staleCounts();
+  const overall = stale ? `${num(stale)} of ${num(total)} inputs stale in all` : `all ${num(total)} inputs current`;
+  const full = LIVE && LIVE.last_full && LIVE.last_full.finished_at
+    ? `last full refresh ${ago(utc(LIVE.last_full.finished_at))}` : '';
+  const tail = [overall, full].filter(Boolean).join(' · ');
+  if (FRESH.current) {
+    hero.textContent = 'Current';
+    hero.className = 'fx-hero good';
+    why.innerHTML = `The oldest input it needs is <b>${esc(FRESH.as_of_source || '')}</b>, `
+      + `${esc(FRESH.as_of_age || '')} · ${esc(tail)}.`;
+  } else {
+    const bad = (FRESH.stale_critical || []).concat(FRESH.unknown_critical || []);
+    hero.textContent = bad.length ? `${bad.length} critical input${bad.length === 1 ? '' : 's'} stale` : 'Unknown';
+    hero.className = 'fx-hero bad';
+    why.innerHTML = bad.length
+      ? `${bad.map((b) => `<b>${esc(b)}</b>`).join(', ')} · ${esc(tail)}.`
+      : 'No critical input has ever reported.';
+  }
+}
+
+function paintVpn() {
+  const el = $('#fx-vpn');
+  const state = VPN ? VPN.state : 'checking';
+  const look = { up: ['c-good', 'VPN up'], down: ['c-bad', 'VPN down'],
+                 unconfigured: ['c-plain', 'Console not set up'],
+                 checking: ['c-plain', 'VPN: checking…'] }[state] || ['c-plain', 'VPN unknown'];
+  el.className = `chip ${look[0]}`;
+  el.textContent = look[1];
+  el.title = (VPN && VPN.detail ? VPN.detail + ' · ' : '')
+    + 'Asks the UK console directly, at most once a minute';
+}
+
+/* ---------------------------------------------------------- the live panel
+
+   Drawn from /api/run/live. The track, the tiles and the log are built once
+   per step and then UPDATED in place: rebuilding them every two seconds would
+   restart the running step's animation and flicker the log. */
+
+function stepElapsed(st) {
+  if (st.state !== 'running') return st.elapsed_s;
+  return sinceSecs(LIVE.current && LIVE.current.stage_started_at);
+}
+
+/* How far through the run, by expected time rather than by step count: the
+   pipeline is a third of the run, and fourteen equal steps would sit at 40%
+   for fifteen minutes. A running step never claims more than 95% of itself. */
+function progressOf(stages) {
+  const inRun = new Set(LIVE.in_run || []);
+  const counted = stages.filter((s) => inRun.has(s.key));
+  const total = counted.reduce((a, s) => a + (s.expected_s || 1), 0) || 1;
+  let doneSecs = 0, left = 0;
+  for (const s of counted) {
+    const exp = s.expected_s || 1;
+    if (['done', 'failed', 'skipped'].includes(s.state)) doneSecs += exp;
+    else if (s.state === 'running') {
+      const el = stepElapsed(s);
+      doneSecs += Math.min(el, exp * 0.95);
+      left += Math.max(exp - el, exp * 0.05);
+    } else if (s.state === 'pending') left += exp;
+  }
+  return { pct: Math.round((doneSecs / total) * 100), left };
+}
+
+function tileText(st) {
+  const sub = LIVE.current && LIVE.current.stage === st.key ? LIVE.current.sub : null;
+  switch (st.state) {
+    case 'done': return { said: st.said || 'done',
+                          time: (st.elapsed_s != null ? `took ${dur(st.elapsed_s)}` : 'done') + whenRan(st) };
+    case 'failed': return { said: (st.error || 'failed').replace(/^\w+Error: /, ''),
+                            time: (st.elapsed_s != null ? `after ${dur(st.elapsed_s)}` : 'failed') + whenRan(st) };
+    case 'skipped': return { said: st.said || 'skipped', time: '' };
+    case 'running': return { said: sub || (st.vpn ? 'working on the console…' : 'working…'),
+                             time: `${dur(stepElapsed(st))} · usually ${dur(st.expected_s)}` };
+    case 'pending': return { said: 'waiting', time: `~${dur(st.expected_s)}` };
+    default: {
+      const info = sourceInfo(STEP_SOURCE[st.key]);
+      /* Said plainly that it IS in the full refresh: "not run from here yet"
+         read as "not part of it". */
+      return { said: 'Part of the full refresh · not run yet',
+               time: (st.expected_s ? `~${dur(st.expected_s)}` : '')
+                 + (info && info.at ? ` · data updated ${ago(info.at)}` : '') };
+    }
+  }
+}
+/* When a tile last ran, beside how long it took -- tiles can come from
+   different runs now, so "took 30s" alone does not say when. */
+function whenRan(st) {
+  return st.finished_at ? ` · ${ago(utc(st.finished_at))}` : '';
+}
+
+function ensurePanel(stages) {
+  const track = $('#fx-track'), grid = $('#fx-steps');
+  if (track.children.length === stages.length) return;
+  /* Every segment and every tile starts its own step and fills that bit of
+     the progress bar. role=button + tabindex, so Enter and Space work too. */
+  track.innerHTML = stages.map((s) => `<span class="fx-seg" data-key="${esc(s.key)}"
+      data-stage="${esc(s.key)}" title="${esc(s.label)}"><i></i></span>`).join('');
+  grid.innerHTML = stages.map((s, i) => `
+    <div class="fx-st" data-key="${esc(s.key)}" data-stage="${esc(s.key)}" role="button" tabindex="0">
+      <div class="fx-st-top"><span class="fx-ico" aria-hidden="true"></span>
+        <span class="fx-st-n">${i + 1}</span>${s.vpn ? '<span class="fx-tag" title="Needs the VPN">VPN</span>' : ''}
+        <span class="fx-st-go" aria-hidden="true">Run</span></div>
+      <div class="fx-st-label">${esc(s.label)}</div>
+      <div class="fx-st-said"></div>
+      <div class="fx-st-warn"></div>
+      <div class="fx-st-time"></div>
+      <div class="fx-st-msg"></div>
+    </div>`).join('');
+}
+
+const STATE_WORD = { done: 'done', failed: 'failed', skipped: 'skipped', running: 'running',
+                     pending: 'waiting', not_run: 'not run yet' };
+
+function paintPanel() {
+  if (!LIVE) return;
+  const stages = LIVE.stages || [];
+  ensurePanel(stages);
+  const { pct, left } = progressOf(stages);
+
+  for (const st of stages) {
+    const seg = $(`#fx-track .fx-seg[data-key="${CSS.escape(st.key)}"]`);
+    const tile = $(`#fx-steps .fx-st[data-key="${CSS.escape(st.key)}"]`);
+    seg.dataset.state = st.state;
+    /* Finished, but with something to read before its numbers are trusted:
+       feeds that failed, a partial sweep, an accuracy check that is not green. */
+    const warned = st.state === 'done' && !!st.warning;
+    seg.classList.toggle('warned', warned);
+    seg.style.flexGrow = String(Math.max(st.expected_s || 1, 20));
+    const canRun = !busy();
+    seg.title = `${st.label} · ${STATE_WORD[st.state] || st.state}${warned ? ' with a warning' : ''}`
+      + (canRun ? ' · click to run this step' : '');
+    seg.classList.toggle('can-run', canRun);
+    const fill = st.state === 'running'
+      ? Math.min(95, (stepElapsed(st) / (st.expected_s || 1)) * 100) : 0;
+    seg.firstElementChild.style.width = `${fill}%`;
+    tile.dataset.state = st.state;
+    const t = tileText(st);
+    tile.querySelector('.fx-st-said').textContent = t.said;
+    tile.querySelector('.fx-st-time').textContent = t.time;
+    tile.querySelector('.fx-st-warn').textContent = warned ? `Warning: ${st.warning}` : '';
+    tile.classList.toggle('warned', warned);
+    tile.title = `${st.label} · ${STATE_WORD[st.state] || st.state}${warned ? ' with a warning' : ''}`
+      + `${st.error ? ' · ' + st.error : ''}`
+      + (canRun ? ' · click to run this step on its own' : '');
+    tile.classList.toggle('can-run', canRun);
+    tile.setAttribute('aria-disabled', canRun ? 'false' : 'true');
+    tile.setAttribute('aria-label', `Run ${st.label} on its own`);
+    const msg = MSGS[st.key];
+    const m = tile.querySelector('.fx-st-msg');
+    m.textContent = msg ? msg.text : '';
+    m.className = `fx-st-msg ${msg ? msg.kind : ''}`;
+  }
+
+  const track = $('#fx-track');
+  const kicker = $('#fx-kicker'), title = $('#fx-title'), subtitle = $('#fx-subtitle');
+  if (LIVE.running && LIVE.job === 'stage') {
+    const c = LIVE.current || {};
+    const st = stages.find((s) => s.key === c.stage) || {};
+    kicker.textContent = 'One step · running';
+    title.textContent = c.label ? `Running: ${c.label}` : 'Starting…';
+    subtitle.textContent = `${dur(sinceSecs(LIVE.started_at))} elapsed`
+      + (st.expected_s ? ` · usually ${dur(st.expected_s)}` : '')
+      + ` · started ${clock(utc(LIVE.started_at))}`;
+    $('#fx-pct').textContent = `${pct}%`;
+    track.setAttribute('aria-valuenow', String(pct));
+  } else if (LIVE.running) {
+    const c = LIVE.current || {};
+    kicker.textContent = LIVE.job === 'full' ? 'Full refresh · running' : 'Morning refresh · running';
+    title.textContent = c.label ? `Step ${c.index} of ${c.total}: ${c.label}` : 'Starting…';
+    subtitle.textContent = `${dur(sinceSecs(LIVE.started_at))} elapsed · about ${dur(left)} left`
+      + ` · started ${clock(utc(LIVE.started_at))}`;
+    $('#fx-pct').textContent = `${pct}%`;
+    track.setAttribute('aria-valuenow', String(pct));
+  } else {
+    /* Idle: the tiles are each step's latest result, whichever run it came
+       from, so the headline is about them -- and the subtitle about the last
+       full refresh, and anything re-run on its own since. */
+    const failed = stages.filter((s) => s.state === 'failed');
+    const never = stages.filter((s) => s.state === 'not_run');
+    const full = LIVE.last_full, morning = LIVE.last_morning;
+    kicker.textContent = full ? 'Full refresh · latest of every step'
+      : 'No full refresh yet · latest of every step';
+    title.textContent = failed.length
+      ? `${failed.length} of ${stages.length} steps failed last time: ${failed.map((s) => s.label).join(', ')}`
+      : never.length ? `${stages.length - never.length} of ${stages.length} steps have run · the full refresh runs all ${stages.length}`
+      : `Every step ran without error last time`;
+    const reruns = (LIVE.rerun_since_full || []).length;
+    if (full) {
+      const took = full.finished_at && full.started_at
+        ? (utc(full.finished_at) - utc(full.started_at)) / 1000 : null;
+      subtitle.textContent = `Last full refresh ${stamp(utc(full.started_at))}`
+        + (took ? ` · took ${dur(took)}` : '') + ` · ${ago(utc(full.finished_at))}`
+        + (reruns ? ` · ${reruns} step${reruns === 1 ? '' : 's'} re-run since` : '');
+    } else if (morning) {
+      subtitle.textContent = `Last morning refresh ${stamp(utc(morning.started_at))} · `
+        + `${ago(utc(morning.finished_at))} · click any step to run it on its own`;
+    } else {
+      subtitle.textContent = 'Fourteen steps, about 35 minutes. Six of them need the VPN. '
+        + 'Click any step to run it on its own.';
+    }
+    $('#fx-pct').textContent = failed.length ? `${failed.length} failed`
+      : never.length ? `${stages.length - never.length}/${stages.length}` : 'done';
+    track.setAttribute('aria-valuenow', String(Math.round(100 * (stages.length - never.length) / (stages.length || 1))));
+  }
+  /* The server has stopped answering. Everything above is its last report, so
+     say that rather than let a dead refresh look like a slow one: a server
+     closed mid-refresh would otherwise leave this page showing "Collect and
+     re-resolve · running" with the clock still counting. */
+  const lost = !!LOST_SINCE;
+  if (lost) {
+    kicker.textContent = 'Lost contact with the server';
+    subtitle.textContent = `No answer since ${clock(LOST_SINCE)}. What is shown is the last thing it reported. `
+      + (LIVE.running ? 'If this does not clear in a minute or two, the server has stopped and so has the refresh: '
+                        + 'restart the server, then start the refresh again.'
+                      : 'If this does not clear in a minute or two, the server has stopped: restart it.');
+  }
+  $('.fx-panel').classList.toggle('is-lost', lost);
+  $('#fx-track').classList.toggle('is-running', !!LIVE.running && !lost);
+  $('.fx-panel').classList.toggle('is-running', !!LIVE.running && !lost);
+  paintLog();
+}
+
+/* The log: newest first, only NEW lines are added, so the ones already there
+   do not flash on every poll. */
+const LOGGED = new Set();
+let LOG_RUN = null;
+function paintLog() {
+  const list = $('#fx-log');
+  const runId = `${LIVE.job}:${LIVE.started_at}:${(LIVE.last_full || {}).started_at}`;
+  if (runId !== LOG_RUN) { list.innerHTML = ''; LOGGED.clear(); LOG_RUN = runId; }
+  const fresh = [];
+  for (const ev of (LIVE.events || []).slice().reverse()) {
+    const id = `${ev.at}|${ev.text}`;
+    if (LOGGED.has(id)) continue;
+    LOGGED.add(id);
+    fresh.push(ev);
+  }
+  const first = list.children.length === 0;
+  for (const ev of fresh) {
+    const li = document.createElement('li');
+    li.className = `fx-ev k-${ev.kind}${first ? '' : ' new'}`;
+    li.innerHTML = `<time>${esc(clock(utc(ev.at)))}</time><span class="fx-evdot" aria-hidden="true"></span>`
+      + `<span class="fx-evtext">${esc(ev.text)}</span>`;
+    list.prepend(li);
+  }
+  if (!list.children.length) {
+    list.innerHTML = '<li class="fx-ev k-skip"><span class="fx-evtext">Nothing has run yet.</span></li>';
+  }
+  const feeds = (LIVE.events || []).filter((e) => e.kind === 'feed').length;
+  $('#fx-lognote').textContent = LIVE.running
+    ? `updating every 2s${feeds ? ` · ${feeds} feeds polled so far` : ''}`
+    : (feeds ? `${feeds} feeds polled in that run` : '');
+}
+
+/* Anything running that the panel does not draw -- Re-resolve only, or a
+   job started from a terminal -- gets one line. */
+function paintSingle() {
+  const el = $('#fx-single');
+  if (NOTICE && Date.now() < NOTICE.until) {
+    el.textContent = NOTICE.text;
+    el.hidden = false;
+    return;
+  }
+  if (STATUS && STATUS.starting && !runningComposite()) {
+    el.textContent = `${JOB_LABEL[STATUS.starting.replace(/^stage:/, '')] || 'A refresh'} is starting`;
+    el.hidden = false;
+    return;
+  }
+  const comp = runningComposite() || (graceJob() && COMPOSITES.includes(graceJob()));
+  const job = !comp && ((STATUS && STATUS.running) || graceJob());
+  if (job) {
+    const st = ((STATUS && STATUS.jobs) || {})[job] || {};
+    el.textContent = `${JOB_LABEL[job] || job} is running`
+      + (st.status === 'running' && st.started_at ? ` · ${dur(sinceSecs(st.started_at))} elapsed` : ' · starting');
+  }
+  el.hidden = !job;
+}
+
+/* ---------------------------------------------------------------- the rows */
+
+function freshCells(r) {
+  const chip = r.never ? ['c-unk1', 'never run']
+    : r.stale ? ['c-bad', r.status === 'ok' ? 'stale' : r.status]
+    : ['c-good', 'current'];
+  const when = r.collected_at ? utc(r.collected_at) : utc(r.data_as_of);
+  const label = r.collected_at ? null : r.data_label;
+  return {
+    what: r.what, chip, tip: r.detail || '',
+    when: when ? `${ago(when)}${label ? `<small>${esc(label)}</small>` : ''}` : '—',
+  };
+}
+
+function vmCells(v) {
+  if (!v) {
+    return { what: null, chip: ['c-plain', VM_ERR ? 'unavailable' : 'unknown'],
+             when: '—', tip: VM_ERR || '' };
+  }
+  const chip = !v.has_data ? ['c-unk1', 'never run']
+    : v.stale ? ['c-bad', 'stale'] : ['c-good', 'current'];
+  return { what: null, chip, when: v.fetched_at ? ago(utc(v.fetched_at)) : '—', tip: '' };
+}
+
+function rowHtml(def, sub) {
+  const data = def.fresh ? (FRESH.resources || []).find((r) => r.key === def.fresh) : null;
+  const cells = def.fresh ? (data ? freshCells(data) : { what: null, chip: ['c-plain', 'unknown'], when: '—', tip: '' })
+    : vmCells(VM && VM[def.vm]);
+  const act = activeAction();
+  const mine = def.run && act === def.run;
+  const chip = mine ? ['c-acc', 'running'] : cells.chip;
+  const what = def.what || cells.what || '';
+  const msg = def.run && MSGS[def.run];
+  const action = def.run
+    ? `<button class="btn fx-rowbtn${mine ? ' running' : ''}" data-act="${esc(def.run)}"
+               ${busy() ? 'disabled' : ''}>${mine ? 'Running…' : 'Refresh'}</button>`
+    : sub ? ''          /* said once, on the row above, not six times */
+    : `<span class="fx-via">via ${esc(def.via || '')}</span>`;
+  return `<div class="fx-row${sub ? ' sub' : ''}"${cells.tip ? ` title="${esc(cells.tip)}"` : ''}>
+    <div class="fx-namecell">
+      <div class="fx-name">${esc(def.name)}${def.vpn ? '<span class="fx-tag" title="Needs the VPN">VPN</span>' : ''}${
+        data && data.critical ? '<span class="fx-tag" title="A number on the board is wrong, not just missing, if this goes stale">critical</span>' : ''}</div>
+      ${what && !sub ? `<div class="fx-what">${esc(what)}</div>` : ''}
+      ${msg ? `<div class="fx-msg ${msg.kind}">${esc(msg.text)}</div>` : ''}
+    </div>
+    <div class="fx-when">${cells.when}</div>
+    <div><span class="chip ${chip[0]}">${esc(chip[1])}</span></div>
+    <div class="fx-act">${action}</div>
+  </div>`;
+}
+
+function paintSources() {
+  if (!FRESH) return;
+  const listed = new Set(LIST.flatMap((g) => g.rows.map((r) => r.fresh || 'vm:' + r.vm)));
+  const other = (FRESH.resources || []).filter((r) => !listed.has(r.key))
+    .map((r) => ({ name: r.name, fresh: r.key, via: 'not on this list yet' }))
+    .concat(Object.keys(VM || {}).filter((k) => !listed.has('vm:' + k))
+      .map((k) => ({ name: VM[k].label || k, vm: k, via: 'its own page' })));
+  const groups = other.length ? LIST.concat([{ group: 'Other', rows: other }]) : LIST;
+
+  $('#fx-sources').innerHTML = groups.map((g) => `
+    <div class="fx-group">${esc(g.group)}${g.vpn ? '<span class="fx-tag">VPN</span>' : ''}</div>
+    ${g.rows.map((r) => rowHtml(r, !!r.via && g.group === 'Threat intel')).join('')}`).join('')
+    + (VM_ERR ? `<div class="failstate">Could not read the vuln-management sources: ${esc(VM_ERR)}.
+                 The threat-intel rows above are unaffected.</div>` : '');
+
+  /* The folded list says on its face whether it is worth opening. */
+  const { stale, total } = staleCounts();
+  const note = $('#fx-srcnote');
+  note.textContent = stale ? `${num(stale)} of ${num(total)} stale` : `${num(total)} inputs · none stale`;
+  note.classList.toggle('bad', stale > 0);
+}
+
+function paintButtons() {
+  const b = !!busy();
+  $('#run-full').disabled = b;
+  $('#run-reresolve').disabled = b;
+  $('#run-full').textContent = runningComposite() === 'full' || graceJob() === 'full'
+    ? 'Running…' : 'Run full refresh';
+}
+
+function paintAll() {
+  paintHero();
+  paintVpn();
+  paintPanel();
+  paintSingle();
+  paintSources();
+  paintButtons();
+}
+
+/* ------------------------------------------------------------- the details */
+
+function paintDetails() {
+  const GROUPS = ['Estate', 'Collection', 'Intelligence', 'What you see', 'Corroboration'];
+  const cell = (stampStr, label, sub) => {
+    if (!stampStr) return '<span class="vmono">—</span>';
+    return `<div class="vmono">${esc(label || '')}</div>`
+      + `<div class="fr-sub">${esc(stamp(utc(stampStr)))}${sub ? ' · ' + esc(sub) : ''}</div>`;
+  };
+  const rows = [];
+  for (const group of GROUPS) {
+    const inGroup = (FRESH.resources || []).filter((r) => r.group === group);
+    if (!inGroup.length) continue;
+    rows.push(`<tr class="grouprow"><td colspan="6"><b>${esc(group)}</b></td></tr>`);
+    for (const r of inGroup) {
+      const chip = r.never ? ['c-unk1', 'never run']
+        : r.stale ? ['c-bad', r.status === 'ok' ? 'stale' : r.status] : ['c-good', 'current'];
+      rows.push(`<tr>
+        <td class="vname">${esc(r.name)}</td>
+        <td>${esc(r.what)}${r.detail ? `<div class="fr-sub" style="white-space:normal">${esc(r.detail)}</div>` : ''}</td>
+        <td>${cell(r.collected_at, r.collected_age, r.volume)}</td>
+        <td>${cell(r.data_as_of, r.data_age, r.data_label)}</td>
+        <td class="vmono">${esc(budget(r.budget_hours))}</td>
+        <td><span class="chip ${chip[0]}">${esc(chip[1])}</span></td>
+      </tr>`);
+    }
+  }
+  $('#freshbody').innerHTML = rows.join('');
+
+  $('#fx-cmds').innerHTML = (FRESH.runbook || []).map((s) => `
+    <div class="fx-cmd">
+      <div class="fx-name">${esc(s.name)}</div>
+      <pre class="runcmd">${esc(s.command)}</pre>
+      ${s.alt_command ? `<div class="fx-what">or, when ${esc(s.alt_when)}:</div>
+        <pre class="runcmd">${esc(s.alt_command)}</pre>` : ''}
+      <div class="fx-what">${esc(s.why)}</div>
+    </div>`).join('');
+}
+
+/* ---------------------------------------------------------------- loading */
+
+async function loadVm() {
+  try {
+    const vm = await api('/vmapi/api/source-status');
+    VM = Object.fromEntries((vm.sources || []).map((s) => [s.source, s]));
+    VM_ERR = null;
+  } catch (err) {
+    /* Its own try: the VM app is mounted separately and can be down while
+       threat intel is fine, and when it is the rows should say so rather
+       than taking the page with them. */
+    VM = null;
+    VM_ERR = String(err.message || err);
+  }
+}
+
+/* Each keeps its last answer when a poll fails, and says whether it got one,
+   so tick() can tell a slow step from a server that has gone away. */
+async function loadStatus() {
+  try { STATUS = await api('/api/run/status'); return true; } catch { return false; }
+}
+async function loadLive() {
+  try { LIVE = await api('/api/run/live'); return true; } catch { return false; }
+}
+
+/* When polling the server first failed, or null while it answers. Two misses
+   in a row (four seconds), not one: a single slow answer is not an outage. */
+let LOST_SINCE = null;
+let MISSES = 0;
+function heard(ok) {
+  if (ok) { MISSES = 0; LOST_SINCE = null; return; }
+  MISSES += 1;
+  if (MISSES >= 2 && !LOST_SINCE) LOST_SINCE = new Date(Date.now() - 2000 * (MISSES - 1));
+}
+
+/* The Rapid7 estate gate. The sweep refuses when the console
+   shows far fewer assets than recent good sweeps, because a lost site grant
+   looks exactly like that. Say so at the top, with the numbers, and let a
+   person accept the new count when machines really were retired. Never
+   throws: a failure here must not blank the rest of the page. */
+let ESTATE = null;
+async function loadEstate() {
+  try { ESTATE = await api('/api/estate'); } catch { return; }
+  const box = $('#fx-estate'), r = ESTATE.refused, ok = ESTATE.accepted;
+  box.hidden = !r;
+  if (!r) return;
+  const at = r.at ? new Date(utc(r.at)).toLocaleString('en-GB',
+    { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const seen = r.assets_visible != null && r.sites_visible != null;
+  const drop = seen && r.assets_expected ? r.assets_expected - r.assets_visible : 0;
+  const ref = r.reference_from || 'The reference';
+  const refMid = ref.charAt(0).toLowerCase() + ref.slice(1);  // it follows a semicolon
+  $('#fx-estate-text').innerHTML = `<b>The Rapid7 estate sweep refused to collect</b>`
+    + `${at ? ` on ${esc(at)}` : ''}. `
+    + (seen ? `The console sees <b>${num(r.assets_visible)}</b> assets across <b>${num(r.sites_visible)}</b> sites; `
+      + `${esc(refMid)} saw ${num(r.assets_expected)} across ${num(r.sites_expected)}`
+      + `${drop > 0 ? ` (${num(drop)} fewer now)` : ''}. ` : `The console's count could not be read. `)
+    + `A lost site grant looks exactly like this, so check the account's site grant in the console first. `
+    + `If machines really were retired, accept the new count, then run the Rapid7 estate sweep again.`;
+  const btn = $('#fx-estate-accept');
+  btn.hidden = !seen || !!ok;
+  btn.textContent = seen ? `Accept ${num(r.assets_visible)} assets` : 'Accept the new count';
+  $('#fx-estate-msg').textContent = ok
+    ? `Accepted by ${ok.accepted_by || 'someone'}. Run the Rapid7 estate sweep step to collect.` : '';
+}
+
+$('#fx-estate-accept').addEventListener('click', async (e) => {
+  const r = ESTATE && ESTATE.refused;
+  if (!r) return;
+  if (!confirm(`Accept ${num(r.assets_visible)} assets across ${num(r.sites_visible)} sites as the Rapid7 estate?\n\n`
+    + 'The next sweep compares with this count. It is recorded against your name.')) return;
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    await api('/api/estate/accept', { method: 'POST' });
+    await loadEstate();
+  } catch (err) {
+    $('#fx-estate-msg').textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function loadAll() {
+  const [fresh] = await Promise.all([api('/api/freshness'), loadVm(), loadStatus(), loadLive(), loadEstate()]);
+  FRESH = fresh;
+  paintAll();
+  paintDetails();
+}
+
+async function loadVpn() {
+  try { VPN = await api('/api/vpn'); } catch { VPN = { state: 'unknown' }; }
+  paintVpn();
+  return VPN;
+}
+
+/* Polled every two seconds while anything runs; when it stops, everything
+   is re-read, because the numbers on this page are the ones the run just
+   changed. */
+let POLL = null;
+async function tick() {
+  const was = !!busy();
+  heard((await Promise.all([loadStatus(), loadLive()])).some(Boolean));
+  /* Stop guessing once the job's own row exists -- whether it is still
+     running or, for a check that takes seconds, already finished. */
+  const mine = STARTED && ((STATUS && STATUS.jobs) || {})[STARTED.job];
+  if (STATUS && STATUS.running) STARTED = null;
+  else if (mine && mine.started_at && utc(mine.started_at) >= STARTED.at - 5000) STARTED = null;
+  if (busy()) {
+    paintAll();
+    if (!POLL) POLL = setInterval(tick, 2000);
+  } else {
+    if (POLL) { clearInterval(POLL); POLL = null; }
+    if (was) await loadAll(); else paintAll();
+  }
+}
+
+/* Between polls, the running step's fill and the clocks move every second,
+   without asking the server anything. */
+setInterval(() => {
+  if (LIVE && LIVE.running) { paintPanel(); }
+  if (busy()) paintSingle();
+}, 1000);
+
+/* ---------------------------------------------------------------- actions */
+
+/* Asked, not blocked: the pill can be a minute old, and only the person at
+   the keyboard knows they have just connected. */
+async function vpnOk(what) {
+  const v = await loadVpn();
+  if (v.state !== 'down') return true;
+  return window.confirm(`The UK console isn't answering, so the VPN looks down. ${what} Start anyway?`);
+}
+
+async function startHost(step) {
+  try {
+    await api(`/api/run/${step}`, { method: 'POST' });
+  } catch (err) {
+    NOTICE = { text: String(err.message || err), until: Date.now() + 15000 };
+    setTimeout(() => { NOTICE = null; paintSingle(); }, 15000);
+    await tick();
+    return;
+  }
+  NOTICE = null;
+  STARTED = { job: STEP_JOB[step] || step, at: Date.now() };
+  paintAll();
+  if (!POLL) POLL = setInterval(tick, 2000);
+}
+
+/* One step of the full refresh, from its tile, its track segment or its row
+   under Every source -- all three are the same request, so all three are
+   drawn on the panel. A refusal (one at a time, or pulled under 30 minutes
+   ago) is shown on the tile and the row rather than as an error. */
+async function startStage(key) {
+  const st = ((LIVE && LIVE.stages) || []).find((s) => s.key === key);
+  if (!st || busy()) return;
+  STARTING = true;
+  paintButtons();
+  try {
+    if (st.vpn && !(await vpnOk(`${st.label} needs it and will fail without it.`))) return;
+    const pulls = st.vpn ? 'It reads the UK console' : (VENDOR_STEPS.has(key) ? 'It calls the vendor\'s API' : '');
+    if (((st.expected_s || 0) >= ASK_OVER_S || pulls)
+        && !window.confirm(`Run ${st.label} on its own? ${pulls ? `${pulls}${st.expected_s ? ' and usually' : '.'}` : 'It usually'}${
+          st.expected_s ? ` takes ${dur(st.expected_s)}.` : ''}`)) return;
+    try {
+      await api(`/api/run/stage/${encodeURIComponent(key)}`, { method: 'POST' });
+    } catch (err) {
+      const text = String(err.message || err);
+      MSGS[key] = { text, kind: /try again in/i.test(text) ? '' : 'bad' };
+      setTimeout(() => { delete MSGS[key]; if (!busy()) paintAll(); }, 15000);
+      return;
+    }
+    delete MSGS[key];
+    STARTED = { job: 'stage', stage: key, at: Date.now() };
+    if (!POLL) POLL = setInterval(tick, 2000);
+  } finally {
+    STARTING = false;
+    paintAll();
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act], [data-stage]');
+  if (!el || el.disabled || busy()) return;
+  startStage(el.dataset.act || el.dataset.stage);
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.fx-st[data-stage]')) {
+    e.preventDefault();
+    if (!busy()) startStage(e.target.dataset.stage);
+  }
+});
+
+/* One click, one request: STARTING goes up before the first await. */
+async function guarded(fn) {
+  if (busy()) return;
+  STARTING = true;
+  paintButtons();
+  try { await fn(); } finally { STARTING = false; paintAll(); }
+}
+$('#run-full').addEventListener('click', () => guarded(async () => {
+  if (!(await vpnOk('The estate sweep, reconcile and the four console sweeps need it and will '
+                    + 'fail; the other steps will still run.'))) return;
+  await startHost('full');
+}));
+$('#run-reresolve').addEventListener('click', () => guarded(() => startHost('pipeline-skip-collect')));
+
+/* Remember whether each fold was left open -- a convenience, so storage that
+   is blocked or cleared just means it starts closed. */
+$$('details[data-remember]').forEach((det) => {
+  const key = det.dataset.remember;
+  try { det.open = localStorage.getItem(key) === '1'; } catch { /* closed */ }
+  det.addEventListener('toggle', () => {
+    try { localStorage.setItem(key, det.open ? '1' : '0'); } catch { /* fine */ }
+  });
+});
+
+/* ---- the accuracy check (app/jobs/accuracy_check.py): KEV findings against
+   Rapid7, and PHP host by host. Red opens the panel: a host the board clears
+   while Rapid7 reports the CVE on it is the one thing here that is an error. */
+const AC_LOOK = { red: ['c-bad', 'contradiction'], amber: ['c-unk1', 'to review'], green: ['c-good', 'agrees'] };
+async function loadAccuracy() {
+  let d;
+  try { d = await api('/api/accuracy-check'); } catch (err) { $('#ac-body').textContent = 'Not available.'; return; }
+  if (!d.ran) {
+    $('#ac-note').textContent = 'not run yet';
+    $('#ac-body').innerHTML = '<p class="fx-note">Runs as the last step of the full refresh, or from its row above.</p>';
+    return;
+  }
+  const [cls, word] = AC_LOOK[d.attention] || AC_LOOK.amber;
+  $('#ac-note').innerHTML = `<span class="chip ${cls}">${esc(word)}</span> `
+    + `${num(d.needs_review)} to review · ${d.agreement_pct ?? '—'}% of ${num(d.kev_cves_compared)} KEV CVEs agree with Rapid7`
+    + (d.last_attempt ? ' · <span class="chip c-bad">last run failed</span>' : '');
+  const reasons = [...(d.last_attempt ? [`The last check failed: ${d.last_attempt.error || d.last_attempt.status}. `
+    + 'What follows is the last good one.'] : []), ...(d.attention_reasons || [])];
+  const bk = d.beyond_kev;
+  const bkRows = ((bk && bk.review) || []).map((r) => `<tr>
+      <td>${esc(r.cve_id)}</td><td>${esc(r.product || '—')}</td>
+      <td class="num">${num(r.board_hosts)}${r.count_is_a_floor ? '+' : ''}</td><td class="num">${num(r.rapid7_hosts)}</td>
+      <td>${esc(r.direction)}${r.not_compared ? `<div class="fx-note">not compared: ${esc(r.not_compared)}</div>` : ''}</td></tr>`).join('');
+  const php = d.php || {};
+  const cves = php.cves || [];
+  const phpRows = (php.hosts || []).map((h) => `<tr>
+      <td>${esc(h.host)}<div class="fx-note">${esc(h.plane)}</div></td>
+      <td>${(h.builds || []).map(esc).join('<br>')}</td>
+      <td>${esc((h.branches || []).join(', ') || '—')}${(h.end_of_life || []).length
+        ? ` <span class="chip c-bad">end of life</span>` : ''}</td>
+      ${cves.map((c) => {
+        const v = (h.verdicts || {})[c] || '—';
+        const r7 = (h.rapid7_reports || []).includes(c);
+        const bad = v === 'not affected' && r7;
+        const chip = bad ? 'c-bad' : v === 'affected' ? 'c-bad' : v === 'not affected' ? 'c-good' : 'c-unk1';
+        return `<td><span class="chip ${chip}">${esc(v)}</span>${r7 ? ' <span class="fx-note">Rapid7 reports it</span>' : ''}</td>`;
+      }).join('')}
+    </tr>`).join('');
+  const review = (d.review || []).map((r) => `<tr>
+      <td>${esc(r.cve_id)}</td><td>${esc(r.kev)}</td><td>${esc(r.product || '—')}</td>
+      <td class="num">${num(r.board_hosts)}</td><td class="num">${num(r.rapid7_hosts)}</td>
+      <td>${esc(r.direction)}${r.not_compared ? `<div class="fx-note">not compared: ${esc(r.not_compared)}</div>` : ''}</td></tr>`).join('');
+  const inv = d.invariants || {};
+  $('#ac-body').innerHTML = `
+    ${reasons.length ? `<ul class="fx-note">${reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
+    ${(php.contradictions || []).length ? `<p class="fx-note"><b>${countOf(php.contradictions.length, 'PHP contradiction')}:</b>
+       the board clears a host Rapid7 reports the CVE on.</p>` : ''}
+    <h3>PHP, host by host</h3>
+    <p class="fx-note">Every host running PHP itself, where its build came from, and its verdict on each
+      exploited PHP CVE on the board. Ubuntu's and Red Hat's own PHP is supported as long as the OS release is.</p>
+    ${phpRows ? `<div class="fx-scroll"><table class="grid wide"><thead><tr><th>Host</th><th>Builds</th><th>Branch</th>
+      ${cves.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${phpRows}</tbody></table></div>`
+      : '<p class="fx-note">No PHP runtime in the inventory.</p>'}
+    <h3>KEV findings that disagree with Rapid7</h3>
+    <p class="fx-note">Hosts the board counts against hosts Rapid7's own checks report. "Board higher" may be false
+      positives, "board lower" may be misses; both can be right about different things. ${num(d.kev_cves_without_a_rapid7_report)}
+      KEV CVEs have no Rapid7 report to compare with.</p>
+    ${review ? `<div class="fx-scroll"><table class="grid wide"><thead><tr><th>CVE</th><th>KEV</th><th>Product</th>
+      <th class="num">Board</th><th class="num">Rapid7</th><th>Direction</th></tr></thead><tbody>${review}</tbody></table></div>`
+      : '<p class="fx-note">None.</p>'}
+    ${(d.explained || []).length ? `<p class="fx-note">Board ahead of Rapid7 for a known reason, not counted as
+      disagreeing: ${d.explained.map((r) => `${esc(r.cve_id)} ${esc(r.product || '')} (${num(r.own_distribution_hosts)}
+      of ${num(r.board_hosts)} hosts set aside: ${[
+        r.rapid7_chrome_gap_hosts ? `${num(r.rapid7_chrome_gap_hosts)} on early builds of the fixed Chrome major,
+          which Rapid7's check does not catch` : '',
+        r.scanned_before_published_hosts ? `${num(r.scanned_before_published_hosts)} not scanned by Rapid7 since
+          the CVE was published` : '',
+        r.same_update_as ? `hosts Rapid7 reports ${r.same_update_as.map(esc).join(', ')} on, fixed by the same
+          update` : '',
+      ].filter(Boolean).join('; ') || "below their vendor's fix"}; Rapid7 ${num(r.rapid7_hosts)})`).join(', ')}.</p>` : ''}
+    ${d.kev_not_on_board ? `<p class="fx-note">KEV CVEs Rapid7 reports on our hosts that the board does not hold
+      (no record yet; the next collect fetches NVD's): ${(d.kev_not_on_board_examples || []).slice(0, 12)
+        .map((r) => `${esc(r.cve_id)} ${num(r.rapid7_hosts)}`).join(', ')}${d.kev_not_on_board > 12
+        ? ` and ${num(d.kev_not_on_board - 12)} more` : ''}.</p>` : ''}
+    <h3>Every other CVE against Rapid7</h3>
+    ${bk ? `<p class="fx-note">${d.beyond_kev.agreement_pct ?? '—'}% of ${num(bk.compared)} CVEs agree; ${num(bk.needs_review)}
+      disagree, mostly where Rapid7's checks lag a new release. A fall in agreement against recent checks is what
+      raises a warning. Most by product: ${(bk.by_product || []).slice(0, 5).map(([p, n]) => `${esc(p)} ${num(n)}`).join(', ') || 'none'}.
+      ${num(bk.rapid7_cves_not_on_board)} CVEs Rapid7 reports are not on the board.
+      ${bk.explained_by_own_distribution ? `${num(bk.explained_by_own_distribution)} agree once hosts
+      Rapid7 does not report are set aside: those below their own distribution's fix, those Rapid7 reports
+      another CVE on that the same update fixes, those on early builds of a fixed Chrome major, which
+      Rapid7's check does not catch${bk.explained_by_rapid7_chrome_gap ? ` (${num(bk.explained_by_rapid7_chrome_gap)}
+      CVEs)` : ''}, and those Rapid7 has not scanned since the CVE was published${bk.explained_by_scan_before_published
+      ? ` (${num(bk.explained_by_scan_before_published)} CVEs)` : ''}.` : ''}</p>
+      ${bkRows ? `<div class="fx-scroll"><table class="grid wide"><thead><tr><th>CVE</th><th>Product</th>
+        <th class="num">Board</th><th class="num">Rapid7</th><th>Direction</th></tr></thead><tbody>${bkRows}</tbody></table></div>` : ''}`
+      : '<p class="fx-note">Not compared: no recent Rapid7 data.</p>'}
+    <p class="fx-note">KEV CVEs still on another source's record after 14 days: ${num(inv.kev_records_not_from_nvd_after_14_days)}
+      · machines stored under two spellings: ${num(inv.machines_under_two_spellings)}
+      · Rapid7 as of ${esc(d.rapid7_as_of || '—')}.</p>`;
+  if (d.attention === 'red' || d.last_attempt) $('#ac-details').open = true;
+}
+
+/* AI usage: every OpenAI call, per feature, as OpenAI reported the tokens
+   (app/core/ai_usage.py). Today is the UTC day, like every time on this page.
+   No cost column: no price is configured, and the page says so. */
+function aiCell(w) {
+  if (!w || !w.calls) return '<span class="fx-note">none</span>';
+  return `${num(w.calls)} call${w.calls === 1 ? '' : 's'}${
+    w.failed ? ` <span class="chip c-unk1">${num(w.failed)} failed</span>` : ''}
+    <div class="fx-note">${num(w.input_tokens)} in · ${num(w.output_tokens)} out</div>`;
+}
+async function loadAiUsage() {
+  let d;
+  try { d = await api('/api/ai-usage'); } catch (err) { $('#ai-body').textContent = 'Not available.'; return; }
+  const t = d.totals || {};
+  const tok = (w) => (w ? w.input_tokens + w.output_tokens : 0);
+  $('#ai-note').textContent = `${num((t.today || {}).calls || 0)} calls today · `
+    + `${num(tok(t['30d']))} tokens in 30 days`;
+  const rows = (d.features || []).map((f) => `<tr><td>${esc(f.label)}</td>
+      <td>${aiCell(f.today)}</td><td>${aiCell(f['7d'])}</td><td>${aiCell(f['30d'])}</td></tr>`).join('');
+  $('#ai-body').innerHTML = `
+    ${rows ? `<div class="fx-scroll"><table class="grid wide"><thead><tr><th>Feature</th>
+      <th>Today (UTC)</th><th>Last 7 days</th><th>Last 30 days</th></tr></thead><tbody>${rows}
+      <tr><td><b>All</b></td><td>${aiCell(t.today)}</td><td>${aiCell(t['7d'])}</td><td>${aiCell(t['30d'])}</td></tr>
+      </tbody></table></div>` : '<p class="fx-note">No OpenAI call in the last 30 days.</p>'}
+    <p class="fx-note">Tokens as OpenAI reported them, per call, including the model's reasoning.
+      ${d.recording_since ? `Recorded since ${esc(d.recording_since.slice(0, 16).replace('T', ' '))} UTC;
+      calls before then were not counted.` : 'Nothing recorded yet.'} ${esc(d.cost_note || '')}</p>`;
+}
+
+(async function () {
+  try {
+    await loadAll();
+  } catch (err) {
+    failTile($('#fx-steps'), err);
+    return;
+  }
+  loadAccuracy();
+  loadAiUsage();
+  loadVpn();
+  tick();
+  /* Ages are relative ("3 min ago"), so they are re-drawn while the page sits
+     open, without re-fetching anything. */
+  setInterval(() => { if (!busy()) paintAll(); }, 60000);
+})();
+</script>
+{% endblock %}

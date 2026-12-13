@@ -1,0 +1,101 @@
+{% extends "vm/_base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Patch Tuesday{% endblock %}
+
+{% block content %}
+{# One Microsoft release at a time (static/patch_tuesday.js,
+   app/core/patch_tuesday.py). Was a tab on Reports; its own page since the
+   restructure. ?month=YYYY-Mon opens a release. #}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Patch Tuesday</h1></div>
+    <p class="nx-sub">Each Microsoft release: what matters, who to raise it with, and how far our hosts have got</p>
+  </div>
+</header>
+
+<div id="rp-pt" class="pt">
+  <div class="pt-bar">
+    <label class="tglabel" for="pt-month">Release</label>
+    <select class="vmsel" id="pt-month" aria-label="Patch Tuesday release"></select>
+    <span class="pt-meta" id="pt-meta"></span>
+    <span class="pt-bar-acts">
+      <span class="pt-run-note" id="pt-run-note" aria-live="polite"></span>
+      <button type="button" class="nx-btn" id="pt-run" title="Re-read what changed from Microsoft, the articles and our hosts">Update</button>
+      <button type="button" class="nx-textbtn" id="pt-rebuild" title="Re-read every month from Microsoft and rewrite every write-up">Rebuild all months</button>
+    </span>
+  </div>
+  <div id="pt-empty" class="tile pt-empty" hidden></div>
+  <div id="pt-body" hidden>
+    <section class="tile rep-ai pt-ai" id="pt-ai" aria-labelledby="pt-ai-h">
+      <div class="tile-head"><h2 id="pt-ai-h">{{ icon("spark", 16) }}This month in brief</h2><span class="tile-note" id="pt-ai-note"></span></div>
+      <div id="pt-ai-body"></div>
+      {% if mock %}
+      <template id="pt-demo-brief">
+        <p class="ai-overall">NemesIIS leads the Acme exercise. Microsoft lists CVE-2026-142748 as exploited and CISA added it to KEV.</p>
+        <ul class="pt-points">
+          <li>Install the December .NET Framework update on affected systems and verify the result.</li>
+          <li>In the fictional estate, preserve evidence on the isolated host, patch the second host, and record the third host's clean follow-up scan.</li>
+        </ul>
+        <p class="rep-foot"><a href="https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748" target="_blank" rel="noopener noreferrer">Microsoft's advisory</a> · <a href="/tracked">Open the exercise timeline</a></p>
+      </template>
+      {% endif %}
+    </section>
+    <div class="rep-stats pt-stats" id="pt-stats"></div>
+    <section class="tile pt-sec" aria-labelledby="pt-zero-h">
+      <div class="tile-head"><h2 id="pt-zero-h">Zero-days and publicly disclosed</h2><span class="tile-note">Microsoft's flags and suggested response teams</span></div>
+      <div id="pt-zero"></div>
+    </section>
+    <section class="tile pt-sec" aria-labelledby="pt-first-h">
+      <div class="tile-head"><h2 id="pt-first-h">What to do first</h2><span class="tile-note" id="pt-first-note"></span>
+        <span class="nx-card-tools"><button type="button" class="nx-textbtn" id="pt-first-toggle" hidden></button></span></div>
+      <ol class="pt-first" id="pt-first"></ol>
+    </section>
+    <div class="pt-two">
+      <section class="tile pt-sec" aria-labelledby="pt-fam-h">
+        <div class="tile-head"><h2 id="pt-fam-h">By product</h2><span class="tile-note">Microsoft's CVEs · our hosts still missing a fix (Rapid7)</span></div>
+        <div class="rep-tablewrap"><table class="nx-table pt-fams" id="pt-fams"></table></div>
+        <p class="rep-foot" id="pt-fam-note"></p>
+      </section>
+      <div class="pt-stack">
+        <section class="tile pt-sec" aria-labelledby="pt-prog-h">
+          <div class="tile-head"><h2 id="pt-prog-h">Patch progress</h2><span class="tile-note">hosts still missing at least one of this month's fixes</span></div>
+          <div id="pt-prog"></div>
+        </section>
+        <section class="tile pt-sec" aria-labelledby="pt-imp-h">
+          <div class="tile-head"><h2 id="pt-imp-h">By type of flaw</h2></div>
+          <div id="pt-impact"></div>
+        </section>
+      </div>
+    </div>
+    <section class="tile pt-sec" aria-labelledby="pt-chg-h">
+      <div class="tile-head"><h2 id="pt-chg-h">Changes since release</h2><span class="tile-note">CVEs Microsoft added after release day, and updates to the advice</span></div>
+      <div id="pt-changes"></div>
+    </section>
+    <section class="tile pt-sec" id="pt-servers-tile" aria-labelledby="pt-servers-h" hidden>
+      <div class="tile-head"><h2 id="pt-servers-h">Servers: ManageEngine against Rapid7</h2><span class="tile-note" id="pt-servers-note"></span>
+        <span class="nx-card-tools"><button type="button" class="nx-textbtn" id="pt-servers-csv" hidden>Export CSV</button></span></div>
+      <div id="pt-servers"></div>
+    </section>
+    <section class="tile pt-sec" aria-labelledby="pt-all-h">
+      <div class="tile-head"><h2 id="pt-all-h">Every CVE this month</h2><span class="tile-note" id="pt-all-note"></span>
+        <span class="nx-card-tools"><button type="button" class="nx-textbtn" id="pt-csv">Export CSV</button></span></div>
+      <div class="pt-filters">
+        <input class="pt-input" id="pt-q" type="search" placeholder="Search CVE, title, product or KB" aria-label="Search this month's CVEs">
+        <select class="vmsel" id="pt-fam" aria-label="Product"><option value="">Every product</option></select>
+        <select class="vmsel" id="pt-sev" aria-label="Severity"><option value="">Every severity</option><option>Critical</option><option>Important</option><option>Moderate</option><option>Low</option></select>
+        <select class="vmsel" id="pt-flag" aria-label="Show">
+          <option value="">All</option><option value="ours">On our hosts</option><option value="exploited">Exploited</option>
+          <option value="disclosed">Publicly disclosed</option><option value="likely">Exploitation more likely</option><option value="kev">On a KEV list</option>
+        </select>
+      </div>
+      <div class="rep-tablewrap"><table class="nx-table pt-cves" id="pt-cves"></table></div>
+      <div class="pt-more" id="pt-more"></div>
+    </section>
+    <p class="rep-foot" id="pt-foot"></p>
+  </div>
+</div>
+{% endblock %}
+
+{% block vmscript %}
+<script src="/static/patch_tuesday.js?v={{ assets_version }}"></script>
+{% endblock %}

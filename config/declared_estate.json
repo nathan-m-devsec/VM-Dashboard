@@ -1,0 +1,30 @@
+{
+  "about": "Synthetic examples of product families that a scanner may miss. Match terms are case-insensitive whole words in an advisory's title or summary. Exclude terms veto a match. The first match wins, so list more specific products first. Restart the dashboard after editing.",
+  "products": [
+    {
+      "vendor": "Cisco",
+      "product": "ACI",
+      "models": "Example Nexus ACI fabric and controller",
+      "match": ["aci mode", "application centric infrastructure", "application policy infrastructure controller"],
+      "added": "2026-11-04",
+      "source": "synthetic example"
+    },
+    {
+      "vendor": "Cisco",
+      "product": "NX-OS",
+      "models": "Example NX-OS switch",
+      "match": ["nx-os", "nexus 3000", "nexus 9000"],
+      "added": "2026-11-04",
+      "source": "synthetic example"
+    },
+    {
+      "vendor": "WordPress",
+      "product": "Core",
+      "models": "Example WordPress core installation",
+      "match": ["wordpress core"],
+      "exclude": ["plugin for wordpress", "wordpress plugin", "wordpress plugins", "theme for wordpress", "wordpress theme", "wordpress themes"],
+      "added": "2026-11-04",
+      "source": "synthetic example"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{# Shell for the vulnerability-management pages.
+
+   They extend the same base.html as the threat-intel pages, which is the whole
+   point of the rebuild: one topbar, one palette, one set of table and chip
+   conventions. All this layer adds is the VM stylesheet and client helpers, and
+   a footnote that describes THESE sources rather than the wall's feeds. #}
+{% extends "base.html" %}
+
+{% block head %}
+<link rel="stylesheet" href="/static/vm.css?v={{ assets_version }}">
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/vm.js?v={{ assets_version }}"></script>
+{% block vmscript %}{% endblock %}
+{% endblock %}
+
+{% block footnote %}
+<b>Read-only.</b> This side of the dashboard reports patch and exposure state; it
+deploys nothing, closes nothing and raises no tickets. Every action is for a human.
+{% if mock %}
+<br><b>Demo scope:</b> UK and Ireland. Scanner findings, patch state, and private tool records are fictional examples stored locally.
+{% else %}
+<br><b>Scope: UK &amp; Ireland only.</b> Rapid7 data comes from the configured
+console; the US console is not collected. Devices NinjaOne places in the US or
+Canada are dropped when the cache is written, so the counts here describe the UK
+estate rather than being filtered down to it in the browser.
+<br><b>Sources:</b> the configured Rapid7 console (asset exposure, from the daily
+estate sweep; per-finding detail and remediation text, live), NinjaOne (Workplace IT
+endpoint patch state), ManageEngine (Cloud Ops server patch state, agents and
+deployment tasks), CrowdStrike (sensor coverage), Freshservice (asset lifecycle
+state), Checkmarx (the dependencies of what we build) and OSV.dev (malicious
+package versions). The console needs the VPN; everything else is SaaS and works
+off it.
+<br><b>Server patching is shown, not judged.</b> ManageEngine's patch state sits
+beside Rapid7's findings; Rapid7 alone decides what is vulnerable. ManageEngine is
+stored only when a pull reads the whole estate, so a failed pull leaves the last
+good one, with its age on show.
+<br><b>Cached, not live.</b> Every page reads the local cache and says how old it
+is. Refreshing is explicit and rate-limited so a button cannot hammer a vendor API.
+{% endif %}
+{% endblock %}

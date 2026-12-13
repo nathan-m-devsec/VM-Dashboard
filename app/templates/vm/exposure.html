@@ -1,0 +1,704 @@
+{% extends "vm/_base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Exposure{% endblock %}
+
+{% block content %}
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Exposure</h1></div>
+    <div id="fresh" class="vnote" hidden></div>
+  </div>
+  <div class="nx-actions">
+    <button class="nx-btn" id="pack" title="The riskiest assets with their full finding list, from the configured Rapid7 console. Needs the VPN.">Riskiest pack (PDF)</button>
+    <a class="nx-btn nx-btn-primary" id="refresh" href="/collection" title="These counts come from the Rapid7 estate sweep, which reads the UK console. Run it from the Collection page; it needs the VPN on a laptop.">Refresh on Collection</a>
+  </div>
+</header>
+
+<div class="kpis" id="kpis">
+  <div class="kpi"><span class="klab">Assets assessed</span><span class="kfig pending" id="k-assets">—</span><span class="knote">Rapid7 UK/EU tenant</span></div>
+  <div class="kpi"><span class="klab">Critical findings</span><span class="kfig pending" id="k-crit">—</span><span class="knote" id="k-crit-note">across the estate</span></div>
+  <div class="kpi"><span class="klab">Hosts with a known exploit</span><span class="kfig pending" id="k-expl">—</span><span class="knote">exploit code exists in the wild</span></div>
+  <div class="kpi"><span class="klab">Stale scan</span><span class="kfig pending" id="k-stale">—</span><span class="knote" id="k-stale-note">—</span></div>
+</div>
+
+<section class="tile" id="t-assets" data-nx-auto>
+  <div class="tile-head">
+    <h2>Assets by exposure</h2>
+    <span class="tile-note" id="rowcount">—</span>
+    <span class="spacer" style="flex:1"></span>
+    <button class="btn" id="csv">Export CSV</button>
+    <button type="button" class="nx-iconbtn" data-density aria-pressed="false" aria-label="Compact rows" title="Compact rows">{{ icon("density", 18) }}</button>
+  </div>
+
+  <div class="vmbar">
+    <div class="searchbox" style="max-width:300px">
+      <input id="q" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Search host name…" aria-label="Search host name">
+      <button class="sclear" id="qclear" hidden aria-label="Clear search">&times;</button>
+    </div>
+    <span class="flabel" style="font-family:var(--f-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)">Show</span>
+    <button class="btn" data-f="lens" data-v="all" aria-pressed="true">All</button>
+    <button class="btn" data-f="lens" data-v="crit" aria-pressed="false">Has critical</button>
+    <button class="btn" data-f="lens" data-v="exploit" aria-pressed="false">Has exploit</button>
+    <button class="btn" data-f="lens" data-v="stale" aria-pressed="false">Stale scan</button>
+    <button class="btn" data-f="lens" data-v="retired" aria-pressed="false"
+            title="Freshservice marks these Retired, but Rapid7 still assesses them: cleanup candidates, not patch work">Retired</button>
+    <span class="spacer"></span>
+    <select class="vmsel" id="group" aria-label="Plane or asset group" style="max-width:190px"
+            title="Product plane: in a Rapid7 asset group, or carrying a tag, named for production. Corporate: everything else.">
+      <option value="">All planes and groups</option>
+    </select>
+    <select class="vmsel" id="owner" aria-label="Owner"><option value="">All owners</option></select>
+    <select class="vmsel" id="crit" aria-label="Criticality">
+      <option value="">All criticalities</option><option>High</option><option>Medium</option><option>Low</option>
+    </select>
+  </div>
+
+  <div class="vtwrap" style="--vt-height:calc(100vh - 372px);min-height:320px">
+    {# Fixed layout: a long host name widened the Host column
+       until Risk, the default sort, and Assessed were off the edge at 1280.
+       The number columns are sized for the widest live values: counts to
+       "3,542 / 3,740 / 7,018", and a seven-digit Risk beside its 56px bar.
+       With a 72px bar in 122px the score ran left over the counts.
+       The total stays the same so Host keeps its room at 1280. #}
+    <table class="vt" id="tbl" style="table-layout:fixed">
+      <thead><tr>
+        <th class="sortable" data-key="host_name" data-dir="asc">Host <span class="sarrow"></span></th>
+        <th style="width:150px">OS</th>
+        <th class="sortable" data-key="owner" data-dir="asc" style="width:100px">Owner <span class="sarrow"></span></th>
+        <th class="sortable" data-key="criticality" data-dir="asc" style="width:88px" title="Asset criticality, as Rapid7 records it">Criticality <span class="sarrow"></span></th>
+        <th class="sortable num" data-key="critical_vulns" style="width:158px" title="Rapid7 findings on the host: critical / severe / all">Critical / severe / all <span class="sarrow"></span></th>
+        <th class="sortable num" data-key="risk_score" style="width:148px" title="Rapid7's risk score: its sum over the host's findings, weighted by severity, exploitability and age. Higher means more to fix, not a probability">Risk <span class="sarrow"></span></th>
+        <th class="sortable num" data-key="last_assessed" data-dir="asc" style="width:82px">Assessed <span class="sarrow"></span></th>
+      </tr></thead>
+      <tbody id="rows"><tr><td colspan="7" class="loading">Loading…</td></tr></tbody>
+    </table>
+  </div>
+  <div id="footer"></div>
+</section>
+{% endblock %}
+
+{% block vmscript %}
+<script nonce="{{ csp_nonce }}">
+/* Exposure — one row per machine Rapid7 has assessed.
+
+   The counts are open findings; Risk is Rapid7's own cumulative score, which is
+   only meaningful relative to the rest of the estate, hence the bar behind it.
+   Clicking a row fetches that host's real findings WITH remediation text from
+   the configured Rapid7 console (the VPN, on a laptop); off it, the drawer says so. */
+
+const STALE_DAYS = {{ stale_scan_days }};   /* settings.stale_scan_hours — same threshold the wall uses */
+let assets = [], fetchedAt = null, maxRisk = 1, showAll = false;
+/* Scan age is measured against the snapshot, not the clock — see daysSince(). */
+const scanAge = (a) => daysSince(a.last_assessed, fetchedAt);
+let fsState = {};                             /* short host name -> Freshservice lifecycle state */
+/* By short name, as Coverage matches: Rapid7 often holds the full domain name
+   (host.domain.local) where Freshservice holds the bare one, so an exact match
+   found none of the retired machines. */
+const isRetired = (a) => /retired/i.test(fsState[shortName(a.host_name)] || '');
+/* The drawer's Findings | Solutions switch keeps its place from host to host
+   and visit to visit, as the sweeps' switch does. */
+const DRAWER_VIEW_KEY = 'exposure.drawer-view';
+let drawerView = 'findings';
+try { if (localStorage.getItem(DRAWER_VIEW_KEY) === 'solutions') drawerView = 'solutions'; } catch { /* default */ }
+let triageSeq = 0;
+const solMemo = new Map();                    /* asset id -> the grouped fixes, for the visit */
+/* Filters and sort survive leaving this page and are reflected in the URL, so a
+   narrowed view can be shared and comes back when you do. See viewState(). */
+const view = viewState('exposure', {
+  lens: 'all', q: '', owner: '', crit: '', plane: '', group: '', sort: 'risk_score', dir: 'desc',
+});
+/* Where a host sits: its Rapid7 asset groups, the catch-alls ("All ...",
+   "... Issues") already left out by the sweep, smallest first. They take the
+   site's place beside the IP (the site moves to the tooltip), so a row keeps
+   its height. The most specific shows; the rest are in the tooltip and the drawer. */
+const GROUP_CHIPS = 1;     /* beside the IP, so rows keep their height */
+function groupChips(a) {
+  /* "OS - ..." groups repeat the OS column, so they come last here. */
+  const g = [...(a.asset_groups || [])].sort((x, y) => /^OS - /i.test(x) - /^OS - /i.test(y));
+  if (!g.length) return '';
+  const more = g.length - GROUP_CHIPS;
+  return `<div class="agchips" title="Rapid7 asset groups: ${esc(g.join(', '))}">${
+    g.slice(0, GROUP_CHIPS).map((n) => `<span class="vflag">${esc(n)}</span>`).join('')}${
+    more > 0 ? `<span class="vflag agmore">+${more}</span>` : ''}</div>`;
+}
+const filters = view.all;
+const sort = { get key() { return view.get('sort'); }, set key(v) { view.set({ sort: v }); },
+               get dir() { return view.get('dir'); }, set dir(v) { view.set({ dir: v }); } };
+
+function matches(a) {
+  if (filters.q && !String(a.host_name || '').toLowerCase().includes(filters.q)) return false;
+  if (filters.owner && a.owner !== filters.owner) return false;
+  if (filters.crit && a.criticality !== filters.crit) return false;
+  if (filters.plane && (a.plane || 'corporate') !== filters.plane) return false;
+  if (filters.group && !(a.asset_groups || []).includes(filters.group)) return false;
+  const d = scanAge(a);
+  if (filters.lens === 'crit' && !(a.critical_vulns > 0)) return false;
+  if (filters.lens === 'exploit' && !(a.exploits > 0)) return false;
+  if (filters.lens === 'stale' && !(d == null || d >= STALE_DAYS)) return false;
+  if (filters.lens === 'retired' && !isRetired(a)) return false;
+  return true;
+}
+
+/* Plane and asset group share one select, so the toolbar stays one line: the
+   two planes first, then the groups by how many hosts here sit in them. Built
+   once the assets are in, and the restored choice re-applied, as owners are. */
+function fillWhere() {
+  const seen = new Map();
+  assets.forEach((a) => (a.asset_groups || []).forEach((g) => seen.set(g, (seen.get(g) || 0) + 1)));
+  const groups = [...seen].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
+  const planes = { product: 0, corporate: 0 };
+  assets.forEach((a) => { planes[a.plane === 'product' ? 'product' : 'corporate'] += 1; });
+  const sel = $('#group');
+  sel.innerHTML = '<option value="">All planes and groups</option>'
+    + `<optgroup label="Plane"><option value="plane:product">Product plane (${num(planes.product)})</option>`
+    + `<option value="plane:corporate">Corporate plane (${num(planes.corporate)})</option></optgroup>`
+    + (groups.length ? `<optgroup label="Rapid7 asset group">${
+      groups.map(([g, n]) => `<option value="${esc(g)}">${esc(g)} (${num(n)})</option>`).join('')}</optgroup>` : '');
+  const want = filters.plane ? `plane:${filters.plane}` : filters.group;
+  sel.value = want;
+  if (sel.value !== want) view.set({ plane: '', group: '' });
+}
+
+function render() {
+  const tbody = $('#rows');
+  const all = assets.filter(matches).sort((a, b) => cmp(a[sort.key], b[sort.key], sort.dir));
+  markSort($('#tbl'), sort);
+  $('#rowcount').textContent = `${num(all.length)} of ${num(assets.length)} assets`;
+
+  if (!all.length) {
+    tbody.innerHTML = `<tr><td colspan="7"><div class="emptystate panel">
+      <b>${fetchedAt ? 'No assets match these filters.' : 'No Rapid7 data cached yet.'}</b>
+      <span class="hint">${fetchedAt ? 'Clear a filter to widen the view.'
+        : 'Nothing has been fetched, so this is empty rather than reporting zero assets. Use Refresh Rapid7.'}</span>
+    </div></td></tr>`;
+    $('#footer').innerHTML = '';
+    return;
+  }
+
+  const rows = showAll ? all : all.slice(0, ROW_CAP);
+  tbody.innerHTML = rows.map((a) => {
+    const d = scanAge(a);
+    const retired = isRetired(a);
+    return `<tr class="clickable" tabindex="0" data-id="${esc(a.rapid7_id || '')}">
+      <td style="overflow-wrap:anywhere">
+        <div class="vhost">${esc(a.host_name || a.rapid7_id || '—')}
+          ${a.exploits > 0 ? '<span class="vflag warn" title="Rapid7 knows of working exploit code for at least one finding on this host">exploit</span>' : ''}
+          ${retired ? '<span class="vflag" title="Freshservice marks this asset Retired, but Rapid7 is still assessing it — a cleanup candidate, not patch work">retired</span>' : ''}
+          ${a.plane === 'product' ? '<span class="vflag acc" title="Product plane: in a Rapid7 asset group, or carrying a tag, named for production">prod</span>' : ''}
+        </div>
+        ${(a.asset_groups || []).length
+          ? `<div class="vsub agline" title="${esc(a.site ? 'Site: ' + a.site : '')}"><span>${esc(a.ip || '')}</span>${groupChips(a)}</div>`
+          : `<div class="vsub">${esc(a.ip || '')}${a.site ? ' · ' + esc(a.site) : ''}</div>`}
+      </td>
+      <td class="vsub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(a.os || '')}">${esc(a.os || '—')}</td>
+      <td>${esc(a.owner || '—')}</td>
+      <td>${a.criticality ? `<span class="vflag">${esc(a.criticality)}</span>` : '—'}</td>
+      <td class="num">${countCell(a.critical_vulns, a.severe_vulns, a.total_vulns)}</td>
+      <td class="num">${riskCell(a.risk_score || 0, maxRisk)}</td>
+      <td class="num">${ageLabel(d, STALE_DAYS)}</td>
+    </tr>`;
+  }).join('');
+
+  $('#footer').innerHTML = capFooter(rows.length, all.length, () => { showAll = true; render(); });
+  $$('#rows tr.clickable').forEach((tr) => {
+    const open = () => openTriage(tr.dataset.id, tr);
+    tr.addEventListener('click', open);
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+  });
+}
+
+/* ------------------------------------------------- server patching (drawer)
+
+   ManageEngine's record of a server, beside Rapid7's findings: is the agent
+   working, when it last scanned and patched, and what it still lacks. Shown,
+   not judged -- Rapid7's findings below stay the verdict. The
+   space is reserved for servers only, so nothing below it moves when the
+   answer arrives. */
+const ME_SEV = { critical: 'sev-crit', important: 'sev-sev', moderate: 'sev-mod', low: 'sev-low', unrated: 'sev-low' };
+const meDay = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'never');
+async function showServerPatching(a, current) {
+  const body = () => $('#mebody');
+  let res;
+  try {
+    res = await vmGet('/api/manageengine/host?' + new URLSearchParams({ name: a.host_name || '' }).toString());
+  } catch (e) {
+    if (current() && body()) body().innerHTML = `<div class="vsub">Could not read ManageEngine's cache: ${esc(e.message || 'error')}</div>`;
+    return;
+  }
+  if (!current() || !body()) return;
+  if (!res.fetched_at) {
+    body().innerHTML = `<div class="vsub">${res.configured ? 'ManageEngine has not been pulled yet: run its step on the Collection page.'
+      : 'ManageEngine is not set up on this server, so there is no server patch state to show.'}</div>`;
+    return;
+  }
+  if (!res.found) {
+    body().innerHTML = /windows\s+server/i.test(a.os || '')
+      ? '<div class="me-none"><span class="vflag warn">No agent</span> ManageEngine does not manage this Windows server: nothing is patching it.</div>'
+      : '<div class="vsub">ManageEngine does not manage this machine.</div>';
+    return;
+  }
+  const s = res.system;
+  const c = res.counts || {};
+  const out = (c.missing || 0) + (c.failed || 0);
+  $('#mecount').textContent = out ? `${num(out)} missing` : '';
+  const flags = [
+    s.agent !== 'installed' ? `<span class="vflag warn">Agent ${esc(s.agent)}</span>` : '',
+    s.agent === 'installed' && !s.live ? `<span class="vflag warn" title="Last heard from ${esc(meDay(s.last_contact))}">Agent down</span>` : '',
+    s.reboot_pending ? '<span class="vflag acc">Restart pending</span>' : '',
+    s.health && s.health !== 'unknown' ? `<span class="vflag${/highly/.test(s.health) ? ' warn' : ''}">${esc(s.health[0].toUpperCase() + s.health.slice(1))}</span>` : '',
+  ].filter(Boolean).join(' ');
+  const counted = res.patches.filter((p) => p.counted);
+  const show = counted.slice(0, 12);
+  body().innerHTML = `
+    <div class="me-meta">${flags}${flags ? ' · ' : ''}scanned ${esc(meDay(s.last_good_scan))} · patched ${esc(meDay(s.last_patched))}${s.domain ? ` · ${esc(s.domain)}` : ''}</div>
+    ${show.length ? `<ul class="me-list">${show.map((p) => `<li>
+        <span class="sev ${ME_SEV[p.severity] || 'sev-low'}">${esc(p.severity)}</span>
+        <span class="me-pname">${esc(p.name)}${p.kb && !p.name.toUpperCase().includes(p.kb) ? ` <span class="vsub">${esc(p.kb)}</span>` : ''}</span>
+        <span class="vsub">${p.status === 'failed' ? `<b style="color:var(--sev-crit)">failed</b>${p.error ? `: ${esc(p.error)}` : ''}` : `released ${esc(meDay(p.released))}`}</span>
+      </li>`).join('')}</ul>` : '<div class="vsub">No security or third-party patches missing.</div>'}
+    <div class="vsub">${counted.length > show.length ? `${num(counted.length - show.length)} more missing · ` : ''}${res.uncounted ? `${num(res.uncounted)} updates not counted (bugfix, optional, removal tool, agents) · ` : ''}ManageEngine pulled ${esc(meDay(res.fetched_at))}${res.stale ? ' (stale)' : ''}</div>`;
+}
+
+/* ------------------------------------------------------------- triage drawer */
+
+async function openTriage(id, tr) {
+  const a = assets.find((x) => String(x.rapid7_id) === String(id));
+  if (!a) return;
+  $$('#rows tr').forEach((r) => r.setAttribute('aria-selected', 'false'));
+  if (tr) tr.setAttribute('aria-selected', 'true');
+
+  /* Laid out as the KEV banner's CVE drawer: tags and a title, the counts as
+     figures, then the console's findings as rows. Rapid7's risk
+     score only ranks hosts against each other, so it is shown short. */
+  const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : num(n));
+  const meta = [a.ip, a.owner && `owner ${a.owner}`,
+    a.last_assessed ? `assessed ${new Date(a.last_assessed).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'never assessed',
+  ].filter(Boolean).join(' · ');
+  openDrawer(`<div class="nx-cvd nx-adrawer">
+    <header class="nx-cvhead">
+      <div class="nx-cvtags">
+        ${a.exploits > 0 ? '<span class="nx-flag">Known exploit</span>' : ''}
+        ${isRetired(a) ? '<span class="nx-flag" title="Freshservice marks this asset Retired, but Rapid7 is still assessing it">Retired</span>' : ''}
+        ${a.plane === 'product' ? '<span class="nx-flag soft" title="In a Rapid7 asset group, or carrying a tag, named for production">Product plane</span>' : ''}
+        <span class="nx-flag soft">${a.has_agent ? 'Insight agent' : 'Scan only, no agent'}</span>
+        ${a.criticality ? `<span class="nx-flag soft">${esc(a.criticality)} criticality</span>` : ''}
+        <button type="button" class="nx-iconbtn" id="dclose" aria-label="Close" title="Close (Esc)">${NX_CLOSE}</button>
+      </div>
+      <h3>${nxHostName(a.host_name || a.rapid7_id)}</h3>
+      <p class="nx-cvmeta"><b>${esc(a.os || 'OS not recorded')}</b>${meta ? ` · ${esc(meta)}` : ''}</p>
+    </header>
+    ${nxCveStats([['Critical', num(a.critical_vulns || 0)], ['Severe', num(a.severe_vulns || 0)],
+      ['Total', num(a.total_vulns || 0)], ['Risk score', short(a.risk_score || 0)]])}
+    <div class="dsec">
+      <h4>Where it sits · Rapid7 asset groups</h4>
+      ${(a.asset_groups || []).length
+        ? `<div class="agchips agchips-all">${a.asset_groups.map((g) => `<span class="vflag">${esc(g)}</span>`).join('')}</div>`
+        : `<div class="vsub">${'asset_groups' in a ? 'In no asset group beyond the estate-wide ones.'
+          : 'Not read yet: the next Rapid7 estate sweep adds them.'}</div>`}
+    </div>
+    ${isServer(a) ? `<div class="dsec me-dsec" id="mesec">
+      <h4>Patching · ManageEngine <span id="mecount"></span></h4>
+      <div id="mebody"><div class="vsub">Checking ManageEngine…</div></div>
+    </div>` : ''}
+    <div class="dsec">
+      <h4 id="vhead">${drawerView === 'solutions' ? 'Fixes for this host' : 'Findings and fixes'} <span id="vcount">…</span></h4>
+      <div class="nx-seg nx-dseg" role="group" aria-label="Show this host's">
+        <button type="button" class="btn" data-dview="findings" aria-pressed="${drawerView === 'findings'}">Findings</button>
+        <button type="button" class="btn" data-dview="solutions" aria-pressed="${drawerView === 'solutions'}">Solutions</button>
+      </div>
+      <div id="vulns"><div class="loading nx-loading" role="status"><span class="nx-spin" aria-hidden="true"></span>
+        Asking the UK console for this host's findings…</div></div>
+    </div></div>`);
+
+  const box = $('#vulns');
+  const count = (text) => { const c = $('#vcount'); if (c) c.textContent = text; };
+  /* Each answer is drawn only while its drawer is still the one open. */
+  const mine = ++triageSeq;
+  const current = () => mine === triageSeq && box.isConnected;
+  if (isServer(a)) showServerPatching(a, current);
+  let loaded = null;              // the findings, once the console has answered
+  const show = () => {
+    if (!current()) return;
+    $$('[data-dview]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.dview === drawerView)));
+    /* The heading's words only: its count is the badge beside them. */
+    $('#vhead').firstChild.nodeValue = `${drawerView === 'solutions' ? 'Fixes for this host' : 'Findings and fixes'} `;
+    if (!loaded) return;
+    if (drawerView === 'solutions') showSolutions(a, loaded, box, count, current);
+    else showFindings(loaded, box, count);
+  };
+  $$('[data-dview]').forEach((b) => b.addEventListener('click', () => {
+    if (drawerView === b.dataset.dview) return;
+    drawerView = b.dataset.dview;
+    try { localStorage.setItem(DRAWER_VIEW_KEY, drawerView); } catch { /* the choice lasts the visit */ }
+    show();
+  }));
+  try {
+    const params = new URLSearchParams({
+      id: a.rapid7_id || '', host: a.host_name || '', ip: a.ip || '', instance: 'eu',
+    });
+    const res = await vmGet('/api/asset-vulns?' + params.toString());
+    if (!current()) return;
+    const vulns = res.vulns || [];
+    if (!vulns.length) {
+      /* Three different reasons the detail can be missing, and they need three
+         different answers. Telling someone to check the VPN when the console
+         simply has no record of the machine sends them to fix the wrong thing. */
+      const kind = res.console_kind;
+      const why = res.synthetic ? `${esc(res.note)} · fictional Acme exercise.` : kind === 'absent'
+        ? `The configured Rapid7 console no longer has a record of this host, so there is no
+           per-finding detail to show. The counts above are from the last estate sweep;
+           the machine may have been removed from the console since.`
+        : kind === 'unreachable'
+          ? `The configured Rapid7 console could not be reached — on a laptop, almost always the VPN.
+             Connect to it and reopen this asset; the counts above are from the last estate
+             sweep and are unaffected.`
+          : `${esc(res.console_note || res.note || 'The console returned nothing for this host.')}
+             The per-finding list comes from the configured Rapid7 console; the counts above are from
+             the last estate sweep.`;
+      count('0');
+      box.innerHTML = `<p class="nx-dline"><b>${kind === 'absent' ? 'Not on the on-prem console' : 'No findings returned'}</b></p>
+        <p class="nx-dnote${kind === 'unreachable' ? ' warn' : ''}">${why}</p>`;
+      return;
+    }
+    vulns.sort((x, y) => (y.cvss || 0) - (x.cvss || 0));
+    loaded = { res, vulns };
+    show();
+  } catch (e) {
+    count('—');
+    box.innerHTML = `<p class="nx-dline"><b>Could not reach the console.</b></p>
+      <p class="nx-dnote warn">${esc(e.message)} — the per-finding detail needs the VPN.</p>`;
+  }
+}
+
+/* The Findings view: every finding on the host, worst first. */
+function showFindings({ res, vulns }, box, count) {
+    count(num(vulns.length));
+
+    /* Install paths ride along with the finding list, so every finding is
+       covered -- the count says how many actually HAVE one. The rest are
+       configuration, OS and protocol findings with no file on disk. That is
+       said once, above the list: on every row of 4,499 it said nothing the
+       count did not, as on the Sweeps panel. */
+    const pathNote = res.paths_checked
+      ? ` · ${num(res.paths_found || 0)} with an install path on disk; the rest are configuration, OS or protocol findings`
+      : '';
+
+    const row = (v) => `<div class="nx-vrow" role="listitem">
+        <div class="nx-vtop">
+          <span class="nx-hname">${esc(v.title || v.id || '—')}</span>
+          ${sevChip(v.severity)}
+        </div>
+        <span class="nx-hsub">${esc(v.product || '')}${v.product ? ' · ' : ''}CVSS ${esc(fmtCvss(v.cvss))}${
+          v.age_days != null ? ` · open ${v.age_days}d` : ''}${
+          v.validation ? ` · ${esc(v.validation)}` : ''}</span>
+        ${(v.paths && v.paths.length) ? `<div class="nx-apaths">
+          <span class="nx-cvlabel">${v.path_count > 1
+            ? `Found in ${num(v.path_count)} places on this host — all of them need fixing`
+            : 'Installed at'}</span>
+          ${v.paths.map((pp) => `<code class="vpath">${esc(pp)}</code>`).join('')}
+          ${v.path_count > v.paths.length
+            ? `<span class="nx-hsub">+ ${num(v.path_count - v.paths.length)} more not listed —
+               this is an audit finding that enumerates files, not an app install</span>` : ''}
+        </div>` : ''}
+        ${v.fix ? `<div class="nx-vfix"><span class="nx-cvlabel">${
+          v.cycle === 'patch' ? 'Patch cycle will deploy this' : 'Manual fix'}</span><p>${esc(v.fix)}</p></div>` : ''}
+      </div>`;
+
+    // Render findings in pages to keep the drawer responsive.
+    const PAGE = 100;
+    let shown = 0;
+    box.innerHTML = `<p class="nx-dline">${num(vulns.length)} findings${
+      res.total && res.total > vulns.length ? ` of ${num(res.total)} on record` : ''}${pathNote}, worst first.</p>
+      <div class="nx-vlist" role="list"></div>
+      <button type="button" class="nx-btn" id="vmore" hidden></button>`;
+    const list = $('.nx-vlist', box), more = $('#vmore', box);
+    const page = () => {
+      list.insertAdjacentHTML('beforeend', vulns.slice(shown, shown + PAGE).map(row).join(''));
+      shown = Math.min(vulns.length, shown + PAGE);
+      const left = vulns.length - shown;
+      more.hidden = !left;
+      more.textContent = `Show ${num(Math.min(PAGE, left))} more · ${num(left)} not shown`;
+    };
+    more.addEventListener('click', page);
+    page();
+}
+
+/* The Solutions view: the host's findings grouped by the fix that closes them,
+   as the sweeps' Solutions view groups the fleet's. /vmapi answers which fixes
+   apply (the fleet resolution, then the console for this host's other
+   findings); the main half adds the host's Windows release and installed
+   branches, which only the inventory knows, and groups. */
+function loadSolutions(a, vulns) {
+  const key = String(a.rapid7_id || a.host_name);
+  if (solMemo.has(key)) return solMemo.get(key);
+  const job = (async () => {
+    const params = new URLSearchParams({
+      id: a.rapid7_id || '', host: a.host_name || '', ip: a.ip || '', instance: 'eu',
+    });
+    const sol = await vmGet('/api/asset-solutions?' + params.toString());
+    const r = await fetch('/api/fix-groups/asset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        host: a.host_name || a.rapid7_id, os: a.os || '',
+        vulns: vulns.map((v) => ({ id: v.id, title: v.title, product: v.product, cves: v.cves,
+          severity: v.severity, cvss: v.cvss, exploited: v.exploited, malware: v.malware })),
+        vid_rollups: sol.vid_rollups || {}, rollups: sol.rollups || {},
+      }),
+    });
+    if (!r.ok) {
+      let detail = '';
+      try { detail = (await r.json()).detail || ''; } catch { /* not JSON */ }
+      throw new Error(detail || `/api/fix-groups/asset → ${r.status}`);
+    }
+    return { sol, data: await r.json() };
+  })();
+  solMemo.set(key, job);
+  job.then((x) => { if (x.sol.note) solMemo.delete(key); },   // a partial answer is asked again
+    () => solMemo.delete(key));
+  return job;
+}
+
+function fixRow(g) {
+  const [kind, tint] = KINDS[g.kind] || [g.kind];
+  const { lead, rest, options } = splitTitle(g);
+  const sub = [`${num(g.findings)} finding${g.findings === 1 ? '' : 's'}`];
+  if (g.critical) sub.push(`<b>${num(g.critical)}</b> critical`);
+  if (g.exploited) sub.push(`<b>${num(g.exploited)}</b> exploited`);
+  if (g.max_cvss != null) sub.push(`CVSS up to ${esc(fmtCvss(g.max_cvss))}`);
+  if (g.target_version) sub.push(`upgrade to at least <b>${esc(g.target_version)}</b>`);
+  const how = [
+    options.length > 1 ? `<span class="nx-cvlabel">${g.kind === 'each'
+      ? 'Each installed version needs its own'
+      : 'Which one depends on the installed version'}</span>
+      <ul class="vfix-opts">${options.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>` : '',
+    g.steps ? `<div class="vfix-steps">${linkify(g.steps)}</div>` : '',
+    g.packages.length ? `<p><span class="nx-cvlabel">Packages</span> ${g.packages.map(esc).join(', ')}</p>` : '',
+  ].join('');
+  const left = g.findings - g.sample_findings.length;
+  return `<div class="nx-vrow" role="listitem">
+      <div class="nx-vtop">
+        <span class="nx-hname">${lead ? `<span class="vlead">${esc(lead)}</span> ` : ''}${esc(rest)}</span>
+        <span class="vflag${tint ? ' ' + tint : ''}">${esc(kind)}</span>
+      </div>
+      <span class="nx-hsub">${sub.join(' · ')}</span>
+      <details class="nx-fixmore">
+        <summary>How to apply, and what it closes</summary>
+        ${how ? `<div class="nx-vfix">${how}</div>` : ''}
+        <ul class="nx-fixlist">${g.sample_findings.map((f) => `<li>${esc(f.title || f.vid || '—')} ${
+          sevChip(f.severity)}${f.exploited ? ' <span class="vflag warn">exploit</span>' : ''}</li>`).join('')}</ul>
+        ${left > 0 ? `<span class="nx-hsub">and ${num(left)} more</span>` : ''}
+      </details>
+    </div>`;
+}
+
+async function showSolutions(a, { vulns }, box, count, current) {
+  count('…');
+  box.innerHTML = `<div class="loading nx-loading" role="status"><span class="nx-spin" aria-hidden="true"></span>
+    Grouping ${num(vulns.length)} findings by fix. Findings the fleet's fix resolution does not
+    cover are asked of the UK console for this host, which can take a minute the first time.</div>`;
+  let got;
+  try {
+    got = await loadSolutions(a, vulns);
+  } catch (e) {
+    if (!current() || drawerView !== 'solutions') return;
+    count('—');
+    box.innerHTML = `<p class="nx-dline"><b>Could not group the fixes.</b></p>
+      <p class="nx-dnote warn">${esc(e.message)} — the Findings view still lists each finding.</p>`;
+    return;
+  }
+  if (!current() || drawerView !== 'solutions') return;
+  const { sol, data } = got;
+  const groups = data.groups || [];
+  count(num(groups.length));
+  const source = [
+    sol.from_fleet ? `${num(sol.from_fleet)} from the fleet's fix resolution` : '',
+    sol.resolved_live ? `${num(sol.resolved_live)} asked of the console for this host` : '',
+    sol.no_fix_recorded ? `${num(sol.no_fix_recorded)} with no fix recorded by Rapid7` : '',
+  ].filter(Boolean).join(' · ');
+  box.innerHTML = `<p class="nx-dline">${num(groups.length)} fix${groups.length === 1 ? '' : 'es'} close ${
+      num(data.findings)} finding${data.findings === 1 ? '' : 's'}, the most exploited and critical first${
+      data.edition ? ` · chosen for <b>${esc(data.edition)}</b>` : ''}.</p>
+    ${source ? `<p class="nx-hsub">${source}</p>` : ''}
+    ${sol.note ? `<p class="nx-dnote warn">${esc(sol.note)}</p>` : ''}
+    <div class="nx-vlist" role="list">${groups.map(fixRow).join('')}</div>
+    <button type="button" class="nx-btn" id="fixcsv">Export fixes (CSV)</button>`;
+  $('#fixcsv', box).addEventListener('click', () => downloadCSV(
+    `fixes-${String(a.host_name || a.rapid7_id).toLowerCase()}.csv`,
+    ['fix', 'kind', 'findings', 'critical', 'exploited', 'max_cvss', 'target_version', 'cves'],
+    groups.map((g) => [g.title, (KINDS[g.kind] || [g.kind])[0], g.findings, g.critical, g.exploited,
+      g.max_cvss ?? '', g.target_version || '', (g.cves || []).join(' ')])));
+}
+
+/* ---------------------------------------------------------------- exports */
+
+function exportCSV() {
+  const rows = assets.filter(matches).sort((a, b) => cmp(a[sort.key], b[sort.key], sort.dir));
+  downloadCSV('rapid7-exposure-uk.csv',
+    ['host', 'ip', 'os', 'owner', 'criticality', 'critical', 'severe', 'total', 'exploits', 'risk_score', 'agent', 'last_assessed', 'plane', 'asset_groups', 'retired'],
+    rows.map((a) => [a.host_name, a.ip, a.os, a.owner, a.criticality, a.critical_vulns,
+      a.severe_vulns, a.total_vulns, a.exploits, a.risk_score,
+      a.has_agent ? 'agent' : 'scan-only', a.last_assessed, a.plane || '',
+      (a.asset_groups || []).join('; '), isRetired(a) ? 'retired' : '']));
+}
+
+async function exportPack(btn) {
+  const top = assets.slice().sort((a, b) => (b.risk_score || 0) - (a.risk_score || 0)).slice(0, 10);
+  if (!top.length) { toast('Nothing to export', 'No assets loaded.', 'err'); return; }
+  const label = btn.textContent;
+  btn.disabled = true;
+  try {
+    const { jsPDF } = await loadPDF();
+    const packs = [];
+    for (let i = 0; i < top.length; i++) {
+      btn.textContent = `Building ${i + 1}/${top.length}…`;
+      const a = top[i];
+      const params = new URLSearchParams({
+        id: a.rapid7_id || '', host: a.host_name || '', ip: a.ip || '', instance: 'eu',
+      });
+      let vulns = [];
+      try { vulns = (await vmGet('/api/asset-vulns?' + params.toString())).vulns || []; } catch { /* keep going */ }
+      packs.push({ a, vulns });
+    }
+    const doc = new jsPDF();
+    doc.setFontSize(16); doc.setTextColor(30);
+    doc.text('Riskiest assets — vulnerability pack', 14, 18);
+    doc.setFontSize(10); doc.setTextColor(120);
+    doc.text(`Generated ${fmtStamp(new Date())}  ·  top ${top.length} by Rapid7 risk score  ·  UK & Ireland`, 14, 24);
+    packs.forEach(({ a, vulns }, i) => {
+      if (i) doc.addPage();
+      else doc.setPage(1);
+      const y = i ? 18 : 34;
+      doc.setFontSize(13); doc.setTextColor(20);
+      doc.text(`${i + 1}. ${a.host_name || a.rapid7_id}`, 14, y);
+      doc.setFontSize(9); doc.setTextColor(110);
+      doc.text(`risk ${num(a.risk_score || 0)} · ${a.owner || 'no owner'} · ${vulns.length} findings`, 14, y + 5);
+      const body = vulns.slice().sort((x, z) => (z.cvss || 0) - (x.cvss || 0)).slice(0, 60)
+        .map((v) => [v.product || '', v.title || v.id || '', v.severity || '',
+          v.cvss ?? '', v.age_days ?? '', v.fix || '']);
+      if (body.length) {
+        doc.autoTable({
+          startY: y + 10, styles: { fontSize: 7, cellPadding: 1.5 },
+          headStyles: { fillColor: [145, 32, 24], textColor: 255 },
+          head: [['Product', 'Vulnerability', 'Sev', 'CVSS', 'Age(d)', 'Fix']], body,
+          columnStyles: { 1: { cellWidth: 58 }, 5: { cellWidth: 52 } },
+        });
+      } else {
+        doc.setFontSize(10); doc.setTextColor(120);
+        doc.text('No findings returned — the host may not be on the UK console, or you may be off-VPN.', 14, y + 13);
+      }
+    });
+    doc.save(`riskiest-assets-${new Date().toISOString().slice(0, 10)}.pdf`);
+    toast('Exported', 'Riskiest pack saved.', 'ok');
+  } catch (e) {
+    toast('Export failed', e.message, 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
+/* ---------------------------------------------------------------- load */
+
+async function load() {
+  const res = await vmGet('/api/rapid7-assets');
+  assets = res.assets || [];
+  fetchedAt = res.fetched_at;
+  maxRisk = Math.max(1, ...assets.map((a) => a.risk_score || 0));
+  freshBanner($('#fresh'), fetchedAt, {
+    source: assets.some((a) => a.synthetic) ? 'Seeded demo inventory' : 'Rapid7 assets',
+  });
+
+  const crit = assets.reduce((s, a) => s + (a.critical_vulns || 0), 0);
+  const expl = assets.filter((a) => (a.exploits || 0) > 0).length;
+  const stale = assets.filter((a) => { const d = scanAge(a); return d == null || d >= STALE_DAYS; }).length;
+  const set = (id, v, cls) => {
+    const el = $(id);
+    el.textContent = v;
+    el.className = 'kfig' + (cls ? ' ' + cls : '');
+  };
+  set('#k-assets', num(assets.length));
+  set('#k-crit', num(crit), crit ? 'alert' : 'ok');
+  $('#k-crit-note').textContent = `on ${num(assets.filter((a) => a.critical_vulns > 0).length)} hosts`;
+  set('#k-expl', num(expl), expl ? 'alert' : 'ok');
+  set('#k-stale', num(stale), stale ? '' : 'ok');
+  $('#k-stale-note').textContent = `no scan in ${STALE_DAYS}d before the snapshot`;
+
+  const owners = [...new Set(assets.map((a) => a.owner).filter(Boolean))].sort();
+  $('#owner').innerHTML = '<option value="">All owners</option>' +
+    owners.map((o) => `<option>${esc(o)}</option>`).join('');
+  // The list only exists now, so a restored owner has to be re-applied here or
+  // the filter would be active while the control showed "All owners".
+  $('#owner').value = filters.owner;
+  if ($('#owner').value !== filters.owner) view.set({ owner: '' });
+
+  fillWhere();
+
+  render();
+}
+
+/* Freshservice is a nice-to-have annotation, not a dependency: if it fails the
+   table still renders, just without the "retired" flags. */
+async function loadLifecycle() {
+  try {
+    const fs = await vmGet('/api/freshservice');
+    (fs.assets || []).forEach((a) => {
+      // A name Freshservice holds twice keeps the live record's state: a
+      // machine is only "retired" when nothing else by that name is in use.
+      const k = shortName(a.hostname);
+      if (k && !(k in fsState && !/retired/i.test(fsState[k]))) fsState[k] = a.asset_state || '';
+    });
+    render();
+  } catch { /* annotation only */ }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  startClock();
+  vmReserve($('#fresh'));            // hold its space so nothing jumps on load
+  sortable($('#tbl'), sort, render);
+  // Put the restored state back into the controls before the first render.
+  view.apply({ q: '#q', owner: '#owner', crit: '#crit' });
+  $('#qclear').hidden = !filters.q;
+
+  $('#q').addEventListener('input', (e) => {
+    view.set({ q: e.target.value.trim().toLowerCase() });
+    $('#qclear').hidden = !filters.q;
+    showAll = false;
+    render();
+  });
+  $('#qclear').addEventListener('click', () => {
+    $('#q').value = ''; view.set({ q: '' }); $('#qclear').hidden = true; render();
+  });
+  $$('[data-f="lens"]').forEach((b) => b.addEventListener('click', () => {
+    $$('[data-f="lens"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    view.set({ lens: b.dataset.v });
+    showAll = false;
+    render();
+  }));
+  $('#owner').addEventListener('change', (e) => { view.set({ owner: e.target.value }); render(); });
+  $('#crit').addEventListener('change', (e) => { view.set({ crit: e.target.value }); render(); });
+  $('#group').addEventListener('change', (e) => {
+    const v = e.target.value;
+    view.set(v.startsWith('plane:') ? { plane: v.slice(6), group: '' } : { plane: '', group: v });
+    showAll = false;
+    render();
+  });
+  $('#csv').addEventListener('click', exportCSV);
+  $('#pack').addEventListener('click', (e) => exportPack(e.currentTarget));
+
+  load().catch((e) => vmFail($('#rows').closest('.vtwrap'), e));
+  loadLifecycle();
+});
+</script>
+<script nonce="{{ csp_nonce }}">
+/* Change since the last snapshot, for the tiles the daily history counts the
+   same way (vm/trends.py _r7_agg): assets, summed critical findings, hosts with
+   an exploit. "Stale scan" has no history, so no arrow. */
+nxKpiTrends({
+  'k-assets': { then: (h) => h.rapid7 && h.rapid7.assets, worseUp: null },
+  'k-crit': { then: (h) => h.rapid7 && h.rapid7.critical_findings, worseUp: true },
+  'k-expl': { then: (h) => h.rapid7 && h.rapid7.exploited, worseUp: true },
+});
+</script>
+{% endblock %}

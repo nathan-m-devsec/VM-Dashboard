@@ -1,0 +1,1391 @@
+{% extends "vm/_base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Software{% endblock %}
+
+{% block content %}
+<div class="pageinfo" hidden>
+  <b>Third-party software: what is installed on the estate, and what we compile into the product.</b>
+  Two different subjects, which is why the view picker groups them. <b>On the estate</b>
+  comes from the configured Rapid7 console and is as current as the last estate pull;
+  operating-system packages are excluded, because the distro patches those and they are not a
+  judgement call. <b>What we build</b> (our code's dependencies) comes from Checkmarx and is as current as each
+  project's last SCA scan, which the package views show per row.
+  Each view says underneath what it answers and what it cannot — the three package views in
+  particular answer progressively narrower questions, from "do we pull it at all" to
+  "is a version we ship a known-malicious release".
+</div>
+
+<header class="nx-head">
+  <div class="nx-headtext">
+    <div class="nx-titlerow"><h1 class="nx-title">Software</h1></div>
+    <p class="viewsub nx-sub" id="viewsub"></p>
+  </div>
+  <div class="nx-actions">
+    <button class="nx-btn" id="adddep">Record a dependency</button>
+  </div>
+</header>
+
+{# The six views as tabs, grouped as the picker groups them. The picker itself
+   stays (hidden) and still drives the page: a tab sets its value and fires
+   "change", exactly as choosing from it did (look.js nxTabsFromSelect). #}
+<div class="nx-tabs" id="viewtabs" role="group" aria-label="View"></div>
+<div class="nx-hiddenpick" hidden>
+  <label class="tglabel" for="viewpick">View</label>
+  <!-- Grouped, because the six views answer questions about two different
+       things: software INSTALLED on the estate, and dependencies we COMPILE.
+       As six peer buttons they read as six equal things and the page gave the
+       reader no way to tell which subject they were looking at. -->
+  <select class="vsel" id="viewpick" aria-label="Which view of third-party software">
+    {# Ordered by what gets looked at, not by how the page was built. Findings
+       first, then leads, then the lookup tool; the estate register is a review
+       task rather than a daily one, so it follows. Within each group the
+       narrowest, most actionable question is at the top. #}
+    <optgroup label="What we build">
+      <option value="malicious">Malicious versions</option>
+      <option value="advisories">Advisories</option>
+      <option value="packages">Packages</option>
+    </optgroup>
+    <optgroup label="On the estate">
+      <option value="register">Register</option>
+      <option value="stale">Stale copies</option>
+      <option value="deps">Why installed</option>
+    </optgroup>
+  </select>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><span class="klab">Products in scope</span><span class="kfig pending" id="k1">—</span><span class="knote" id="k1-note">third-party, OS packages excluded</span></div>
+  <div class="kpi"><span class="klab">Unreviewed</span><span class="kfig pending" id="k2">—</span><span class="knote">nobody has recorded a view yet</span></div>
+  <div class="kpi"><span class="klab">Questionable or unwanted</span><span class="kfig pending" id="k3">—</span><span class="knote">flagged for a decision</span></div>
+  <div class="kpi"><span class="klab">Explained by a dependency</span><span class="kfig pending" id="k4">—</span><span class="knote">present because something needs it</span></div>
+</div>
+
+<section class="tile" id="register-view" data-nx-auto>
+  <div class="tile-head">
+    <h2 id="tbl-title">Software register</h2>
+    <span class="tile-note" id="rowcount">—</span>
+    <span class="spacer" style="flex:1"></span>
+    <label class="vmono" style="display:flex;align-items:center;gap:6px;cursor:pointer"
+           title="Distro-maintained packages are patched by the OS and are not a per-product judgement">
+      <input type="checkbox" id="showos" style="accent-color:var(--accent)"> Include OS packages
+    </label>
+    <button class="btn" id="csv">Export CSV</button>
+    <button type="button" class="nx-iconbtn" data-density aria-pressed="false" aria-label="Compact rows" title="Compact rows">{{ icon("density", 18) }}</button>
+  </div>
+
+  <div class="vmbar">
+    <div class="searchbox" style="max-width:280px">
+      <input id="q" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Search vendor or product…" aria-label="Search software">
+      <button class="sclear" id="qclear" hidden aria-label="Clear search">&times;</button>
+    </div>
+    <span class="tglabel">Review</span>
+    <button class="btn" data-f="review" data-v="" aria-pressed="true">All</button>
+    <button class="btn" data-f="review" data-v="unreviewed" aria-pressed="false">Unreviewed</button>
+    <button class="btn" data-f="review" data-v="acceptable" aria-pressed="false">Acceptable</button>
+    <button class="btn" data-f="review" data-v="questionable" aria-pressed="false">Questionable</button>
+    <button class="btn" data-f="review" data-v="unwanted" aria-pressed="false">Unwanted</button>
+  </div>
+
+  <div class="vmbar">
+    <span class="tglabel">Estate</span>
+    <button class="btn" data-f="scope" data-v="" aria-pressed="true">All</button>
+    <button class="btn" data-f="scope" data-v="endpoint" aria-pressed="false">Endpoints</button>
+    <button class="btn" data-f="scope" data-v="server" aria-pressed="false">Servers</button>
+
+    <span class="tglabel" style="margin-left:8px">Plane</span>
+    <button class="btn" data-f="plane" data-v="" aria-pressed="true">All</button>
+    <button class="btn" data-f="plane" data-v="corporate" aria-pressed="false">Corporate</button>
+    <button class="btn" data-f="plane" data-v="product" aria-pressed="false">Product</button>
+
+    <span class="tglabel" style="margin-left:8px">Footprint</span>
+    <button class="btn" data-f="foot" data-v="" aria-pressed="true">Any</button>
+    <button class="btn" data-f="foot" data-v="1" aria-pressed="false">1 host</button>
+    <button class="btn" data-f="foot" data-v="2-9" aria-pressed="false">2–9</button>
+    <button class="btn" data-f="foot" data-v="10-99" aria-pressed="false">10–99</button>
+    <button class="btn" data-f="foot" data-v="100+" aria-pressed="false">100+</button>
+
+    <span class="tglabel" style="margin-left:8px">Only</span>
+    <button class="btn" data-f="flag" data-v="" aria-pressed="true">Any</button>
+    <button class="btn" data-f="flag" data-v="dep" aria-pressed="false">Has dependency</button>
+    <button class="btn" data-f="flag" data-v="nodep" aria-pressed="false">No dependency</button>
+    <button class="btn" data-f="flag" data-v="multiver" aria-pressed="false">Multiple versions</button>
+    <button class="btn" data-f="flag" data-v="novendor" aria-pressed="false">Vendor unknown</button>
+    {# Stale copies are shown in the separate Stale copies view. #}
+
+    <button class="btn btn-quiet" id="clearall" hidden>Clear all</button>
+  </div>
+
+  <div class="vtwrap" style="--vt-height:calc(100vh - 430px);min-height:420px">
+    <table class="vt" id="tbl">
+      <thead><tr>
+        <th data-sort="product">Software</th>
+        <th style="width:120px">Verdict</th>
+        <th style="width:96px;text-align:right" data-sort="hosts">Hosts</th>
+        <th style="width:104px;text-align:right" data-sort="endpoints">Endpoints</th>
+        <th style="width:96px;text-align:right" data-sort="servers">Servers</th>
+        <th style="width:96px;text-align:right" data-sort="version_count">Versions</th>
+      </tr></thead>
+      <tbody id="rows"><tr><td colspan="6" class="loading">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="tile" id="packages-view" hidden>
+  <div class="tile-head">
+    <h2>Do we run this package?</h2>
+    <span class="tile-note" id="pkgcount">—</span>
+    <span class="spacer" style="flex:1"></span>
+    <button class="btn" id="pkgcsv">Export CSV</button>
+    <button class="btn btn-primary" id="pkgrefresh">Refresh Checkmarx</button>
+  </div>
+
+  {# The limitation is stated before the control, not after the results. A
+     reader who searches first and reads the caveat afterwards has already
+     formed the wrong impression of what a clean result means. #}
+  {# One line, not a block. The full explanation lives in "About this page" --
+     it is read once, and it was costing 70px above the data on every visit.
+     The sentence that must not be buried stays here, because a reader who takes
+     this for a malware check will misread every clean result. #}
+  <div class="pkgnote" id="pkg-limits"></div>
+
+  <div class="vmbar" style="align-items:flex-start">
+    <textarea id="pkgq" rows="2" spellcheck="false" autocomplete="off"
+              placeholder="Narrow the list below, or paste several names — one per line — to check a batch."
+              aria-label="Package names to look up"></textarea>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <button class="btn btn-primary" id="pkglookup">Look up</button>
+      <button class="btn btn-quiet" id="pkgclear">Clear</button>
+    </div>
+  </div>
+
+  <div class="vmbar">
+    <span class="tglabel">Registry</span>
+    <button class="btn" data-f="pkgrepo" data-v="" aria-pressed="true">All</button>
+    <button class="btn" data-f="pkgrepo" data-v="Npm" aria-pressed="false">npm</button>
+    <button class="btn" data-f="pkgrepo" data-v="Maven" aria-pressed="false">Maven</button>
+    <button class="btn" data-f="pkgrepo" data-v="Nuget" aria-pressed="false">NuGet</button>
+    <button class="btn" data-f="pkgrepo" data-v="Pip" aria-pressed="false">PyPI</button>
+    <button class="btn" data-f="pkgrepo" data-v="GoModules" aria-pressed="false">Go</button>
+
+    <span class="tglabel" style="margin-left:8px">How</span>
+    <button class="btn" data-f="pkgrel" data-v="" aria-pressed="true">Any</button>
+    <button class="btn" data-f="pkgrel" data-v="Direct" aria-pressed="false">Direct</button>
+    <button class="btn" data-f="pkgrel" data-v="Transitive" aria-pressed="false">Transitive</button>
+
+    <span class="tglabel" style="margin-left:8px">Usage</span>
+    <button class="btn" data-f="pkguse" data-v="" aria-pressed="true">Any</button>
+    <button class="btn" data-f="pkguse" data-v="Used" aria-pressed="false">Used</button>
+    <button class="btn" data-f="pkguse" data-v="UnUsed" aria-pressed="false">Unused</button>
+
+    <span class="tglabel" style="margin-left:8px">Scan age</span>
+    <button class="btn" data-f="pkgage" data-v="" aria-pressed="true">Any</button>
+    <button class="btn" data-f="pkgage" data-v="fresh" aria-pressed="false">Under 30d</button>
+    <button class="btn" data-f="pkgage" data-v="stale" aria-pressed="false">30d or older</button>
+  </div>
+
+  <div id="pkgresult"></div>
+</section>
+
+<section class="tile" id="advisories-view" hidden>
+  <div class="tile-head">
+    <h2>Advisories naming a package we pull</h2>
+    <span class="tile-note" id="advcount">—</span>
+    <span class="spacer" style="flex:1"></span>
+    <span class="vmono vsub" style="max-width:none">matched on name · version not compared</span>
+  </div>
+  <div id="pkg-advisories"></div>
+</section>
+
+<section class="tile" id="malicious-view" hidden>
+  <div class="tile-head">
+    <h2>Known-malicious versions we ship</h2>
+    <span class="tile-note" id="malcount">—</span>
+    <span class="spacer" style="flex:1"></span>
+    <span class="vmono vsub" style="max-width:none">version compared by OSV.dev</span>
+  </div>
+  <div id="malcoverage" class="pkgnote"></div>
+  <div id="pkg-malicious"></div>
+</section>
+
+<!-- Packages security NEWS named, read out of the article by the AI
+     (app/core/package_news.py). Its own tile, below OSV's: OSV compares a
+     version we hold, this is a lead from an article, and the two must never
+     read as the same strength of claim. -->
+<section class="tile" id="ainews-view" hidden>
+  <div class="tile-head">
+    <h2>Packages named in security news</h2>
+    <span class="tile-note" id="ainewscount">—</span>
+    <span class="spacer" style="flex:1"></span>
+    <span class="vmono vsub" style="max-width:none">named by AI · matched here</span>
+  </div>
+  <div id="ainewsnote" class="pkgnote"></div>
+  <div id="pkg-ainews"></div>
+</section>
+
+<section class="tile" id="deps-view" hidden>
+  <div class="tile-head">
+    <h2>Why installed: recorded by hand</h2>
+    <span class="tile-note" id="depcount">—</span>
+  </div>
+  <div id="deps"></div>
+</section>
+
+<section class="tile" id="stale-view" hidden>
+  <div class="tile-head">
+    <h2>Installs in recycle bins, backups and archives</h2>
+    <span class="tile-note" id="stalecount">—</span>
+  </div>
+  <div class="vmbar">
+    <div class="searchbox" style="max-width:280px">
+      <input id="sq" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Search host or path…" aria-label="Search stale locations">
+    </div>
+    <span class="tglabel">Where</span>
+    <button class="btn" data-f="skind" data-v="" aria-pressed="true">All</button>
+    <button class="btn" data-f="skind" data-v="recycle" aria-pressed="false">Recycle bin</button>
+    <button class="btn" data-f="skind" data-v="archive" aria-pressed="false">Backup or archive</button>
+    <button class="btn" data-f="skind" data-v="temp" aria-pressed="false">Temp, cache or downloads</button>
+    <span class="spacer" style="flex:1"></span>
+    <button class="btn" id="stalecsv">Export CSV</button>
+  </div>
+  <div id="stale"></div>
+</section>
+{% endblock %}
+
+{% block vmscript %}
+<script nonce="{{ csp_nonce }}">
+/* The Software page.
+ *
+ * ONE FETCH, MANY VIEWS. The register arrives pre-aggregated (a few thousand
+ * rows of counts, not the 193k host x product rows behind them) and every
+ * filter below runs over that array in the browser. That is deliberate: the
+ * page is meant to be turned over and sliced repeatedly while someone works
+ * through it, and a round trip per filter click would make that feel like
+ * interrogating a database instead of reading a list.
+ *
+ * Fetch per-asset detail on demand.
+ */
+const API = '/api/software';
+
+/* The page opens on the findings, not the inventory. "Is anything we ship
+   known-malicious" is the question somebody has every morning; the register is
+   a review task done occasionally. A returning reader still lands on whatever
+   view they last used -- readState() restores from the URL or localStorage
+   first, and this is only the answer for someone arriving with neither. */
+const filters = { view: 'malicious', review: '', scope: '', plane: '', foot: '',
+                  flag: '', q: '', skind: '', sq: '',
+                  pkgrepo: '', pkgrel: '', pkguse: '', pkgage: '' };
+let sortKey = 'hosts', sortDir = -1;
+let data = null, deps = [], expanded = new Set();
+
+/* $, $$, num and esc are declared in static/wall.js, which every page loads.
+   Re-declaring them here is a SyntaxError that kills this whole script -- the
+   page renders its markup and then sits on "Loading…" forever, which looks like
+   a failed fetch rather than a broken script. */
+
+/* ------------------------------------------------------------ url + memory */
+/* Filter state lives in the URL so a narrowed view can be pasted to someone
+   else, and in localStorage so returning to the page does not throw away the
+   slice you were working. The URL wins when present -- a shared link must show
+   what the sender saw, not what the recipient last looked at. */
+function readState() {
+  const p = new URLSearchParams(location.search);
+  let any = false;
+  for (const k of Object.keys(filters)) {
+    if (p.has(k)) { filters[k] = p.get(k); any = true; }
+  }
+  if (p.has('sort')) { sortKey = p.get('sort'); any = true; }
+  if (p.has('dir')) { sortDir = Number(p.get('dir')) || -1; }
+  if (any) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem('sw-filters') || '{}');
+    Object.assign(filters, saved.filters || {});
+    if (saved.sortKey) sortKey = saved.sortKey;
+    if (saved.sortDir) sortDir = saved.sortDir;
+  } catch (e) { /* a corrupt or blocked store must not stop the page rendering */ }
+}
+
+function writeState() {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(filters)) if (v) p.set(k, v);
+  if (sortKey !== 'hosts') p.set('sort', sortKey);
+  if (sortDir !== -1) p.set('dir', String(sortDir));
+  const qs = p.toString();
+  history.replaceState(null, '', qs ? `?${qs}` : location.pathname);
+  try {
+    localStorage.setItem('sw-filters', JSON.stringify({ filters, sortKey, sortDir }));
+  } catch (e) { /* private browsing; the URL still carries the state */ }
+}
+
+/* ---------------------------------------------------------------- filtering */
+function verdictOf(p, scope) {
+  /* A scoped verdict wins over the catch-all, because someone who bothered to
+     say "acceptable on endpoints" meant it to override "questionable
+     everywhere" rather than to sit alongside it. */
+  const v = p.verdicts || {};
+  if (scope && v[scope]) return v[scope];
+  return v.all || (scope ? null : (v.endpoint || v.server || null));
+}
+
+function inFootprint(n, band) {
+  if (!band) return true;
+  if (band === '1') return n <= 1;
+  if (band === '2-9') return n >= 2 && n < 10;
+  if (band === '10-99') return n >= 10 && n < 100;
+  return n >= 100;
+}
+
+function visible() {
+  if (!data) return [];
+  const q = filters.q.trim().toLowerCase();
+  return data.products.filter((p) => {
+    if (q && !(`${p.vendor} ${p.product}`.toLowerCase().includes(q))) return false;
+
+    /* Estate narrows to products actually PRESENT on that kind of host, and the
+       host counts shown narrow with it -- a filter that changed which rows
+       appear but not the numbers on them would be quietly lying. */
+    if (filters.scope === 'endpoint' && !p.endpoints) return false;
+    if (filters.scope === 'server' && !p.servers) return false;
+    if (filters.plane && !(p.planes || []).includes(filters.plane)) return false;
+    if (!inFootprint(scopedHosts(p), filters.foot)) return false;
+
+    if (filters.review) {
+      const v = verdictOf(p, filters.scope);
+      if (filters.review === 'unreviewed') { if (p.reviewed) return false; }
+      else if (!v || v.verdict !== filters.review) return false;
+    }
+
+    const hasDep = (p.dependencies || []).length > 0;
+    if (filters.flag === 'dep' && !hasDep) return false;
+    if (filters.flag === 'nodep' && hasDep) return false;
+    if (filters.flag === 'multiver' && (p.version_count || 0) < 2) return false;
+    if (filters.flag === 'novendor' && p.vendor_known) return false;
+    return true;
+  });
+}
+
+function scopedHosts(p) {
+  if (filters.scope === 'endpoint') return p.endpoints;
+  if (filters.scope === 'server') return p.servers;
+  return p.hosts;
+}
+
+/* ------------------------------------------------------------------ render */
+function chip(v) {
+  /* .vflag is the board's existing small-label component; 'q' and 'mute' are
+     the two states added for this page. Questionable is amber and unwanted is
+     red on purpose -- see the note in vm.css. */
+  if (!v) return '<span class="vflag mute">unreviewed</span>';
+  const cls = { acceptable: 'good', questionable: 'q', unwanted: 'warn' }[v.verdict] || 'mute';
+  const who = [v.decided_by, fmtDate(v.decided_at || '')].filter(Boolean).join(' · ');
+  return `<span class="vflag ${cls}" title="${esc(v.reason || '')}${
+    v.reason && who ? ' — ' : ''}${esc(who)}">${esc(v.verdict)}</span>`;
+}
+
+/* One sentence per view, rendered under its heading. Kept here rather than in
+   each section's markup so the six read as a set and stay parallel: what the
+   view answers, then the limit that stops it answering more. */
+const VIEW_SUB = {
+  register: 'Third-party products <b>installed on the estate</b>, from the Rapid7 inventory, with the footprint and your verdict on each. OS packages excluded — the distro patches those.',
+  deps: 'Software that is present <b>because something else requires it</b>. Recorded by hand; nothing upstream knows this.',
+  stale: 'Installs found in <b>recycle bins, backups and archive folders</b>. Usually deletable outright.',
+  packages: 'The dependency inventory of <b>what we build</b>, from Checkmarx. Answers “a package is in the news — do we pull it?”. Presence only: it reports neither maliciousness nor whether the version is affected.',
+  advisories: 'Every advisory that <b>named a package we pull</b>, matched automatically. Matched on name and <b>version is not compared</b>, so these are leads to check, not findings.',
+  malicious: 'Versions we ship that <b>OSV.dev lists as malicious</b>, version compared by OSV. <b>Malicious</b>: our version is in the bad range, a finding. <b>Check</b>: the record flags the package at any version (often npm’s empty stub of a removed package), so look before acting.',
+};
+
+function render() {
+  $$('.vmbar .btn[data-f]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(filters[b.dataset.f] === b.dataset.v));
+  });
+  const picker = $('#viewpick');
+  if (picker && picker.value !== filters.view) picker.value = filters.view;
+  if (typeof nxTabsSync === 'function') nxTabsSync(picker);
+  const sub = $('#viewsub');
+  if (sub) sub.innerHTML = (VIEW_SUB[filters.view] || '') + dataAge();
+  $('#clearall').hidden = !['review', 'scope', 'plane', 'foot', 'flag', 'q']
+    .some((k) => filters[k]);
+
+  $('#register-view').hidden = filters.view !== 'register';
+  $('#packages-view').hidden = filters.view !== 'packages';
+  $('#advisories-view').hidden = filters.view !== 'advisories';
+  $('#malicious-view').hidden = filters.view !== 'malicious';
+  $('#ainews-view').hidden = filters.view !== 'malicious';
+  $('#deps-view').hidden = filters.view !== 'deps';
+  $('#stale-view').hidden = filters.view !== 'stale';
+
+  /* The product totals apply to the register view only. */
+  const pkgView = filters.view === 'packages' || filters.view === 'advisories'
+               || filters.view === 'malicious';
+  document.querySelector('.kpis').hidden = pkgView;
+  writeState();
+
+  /* KPIs before the view switch. They describe the register, which stays true
+     on every view, and returning early left them showing "—" on Dependencies
+     and Stale copies as though the page had failed to load. */
+  if (data) {
+    const unreviewed = data.products.filter((p) => !p.reviewed).length;
+    const flagged = data.products.filter((p) => Object.values(p.verdicts || {})
+      .some((x) => x.verdict === 'questionable' || x.verdict === 'unwanted')).length;
+    const explained = data.products.filter((p) => (p.dependencies || []).length).length;
+    set('#k1', num(data.total_products));
+    set('#k2', num(unreviewed), unreviewed ? 'warn' : 'ok');
+    set('#k3', num(flagged), flagged ? 'alert' : 'ok');
+    set('#k4', num(explained));
+  }
+
+  if (filters.view === 'packages') return renderPackages();
+  if (filters.view === 'advisories') return renderAdvisories();
+  if (filters.view === 'malicious') { renderAiNews(); return renderMalicious(); }
+  if (filters.view === 'deps') return renderDeps();
+  if (filters.view === 'stale') return renderStale();
+  if (!data) return;
+
+  /* sortDir is -1 for descending, which is the default because the widest-
+     installed software is what anyone opens this page to see first. Written as
+     a plain comparison multiplied by the direction: folding the direction into
+     the branches, as this first did, silently inverted it and put the 1,379
+     single-host products at the top. */
+  const list = visible().slice().sort((a, b) => {
+    const A = sortKey === 'product' ? `${a.vendor} ${a.product}`.toLowerCase() : (a[sortKey] || 0);
+    const B = sortKey === 'product' ? `${b.vendor} ${b.product}`.toLowerCase() : (b[sortKey] || 0);
+    return (A < B ? -1 : A > B ? 1 : 0) * sortDir;
+  });
+  /* Which column sorts the table, for the eye (an arrow, vm.css) and for a
+     screen reader. */
+  $$('th[data-sort]').forEach((th) => th.setAttribute('aria-sort',
+    th.dataset.sort !== sortKey ? 'none' : (sortDir < 0 ? 'descending' : 'ascending')));
+
+  $('#rowcount').textContent = `${num(list.length)} of ${num(data.total_products)} products`
+    + (filters.scope ? ` · counts narrowed to ${filters.scope === 'server' ? 'servers' : 'endpoints'}` : '');
+
+  const tbody = $('#rows');
+  if (!list.length) {
+    tbody.innerHTML = `<tr><td colspan="6"><div class="emptystate panel">
+      <b>Nothing matches these filters.</b>
+      <div class="vmeta">${num(data.total_products)} products are in scope.</div></div></td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = list.slice(0, 300).map((p) => {
+    const id = `${p.vendor_key}|${p.product_key}`;
+    const open = expanded.has(id);
+    const deplist = (p.dependencies || []).map((d) => esc(d.required_by)).join(', ');
+    /* .vfind is the flex row the caret needs. Without it .vcaret, which is
+       display:flex, takes a line of its own and every row becomes two lines
+       tall -- the same structure the Sweeps table uses. */
+    return `<tr class="vrow${open ? ' open' : ''}" data-id="${esc(id)}">
+      <td>
+        <div class="vfind">
+          <button class="vcaret" aria-expanded="${open}"
+                  aria-label="${open ? 'Hide' : 'Show'} detail for ${esc(p.product)}">&#9656;</button>
+          <div>
+            <div class="vhost">${esc(p.product)}</div>
+            <div class="vsub">${esc(p.vendor)}${p.version_count > 1
+              ? ` · ${p.version_count} versions` : ''}${deplist ? ` · required by ${deplist}` : ''}</div>
+          </div>
+        </div>
+      </td>
+      <td>${chip(verdictOf(p, filters.scope))}</td>
+      <td class="num">${num(scopedHosts(p))}</td>
+      <td class="num">${num(p.endpoints)}</td>
+      <td class="num">${num(p.servers)}</td>
+      <td class="num">${p.version_count ? num(p.version_count) : `<span class="vsub" style="display:inline" title="The inventory records no version for this product">not recorded</span>`}</td>
+    </tr>` + (open ? detailRow(p, id) : '');
+  }).join('') + (list.length > 300
+    ? `<tr><td colspan="6" class="vfoot">Showing 300 of ${num(list.length)} —
+       narrow the filters to see the rest.</td></tr>` : '');
+}
+
+/* The product's panel, in three boxes as the KEV drawer lays out a CVE, so
+   it does not look cramped: the versions in use, your verdict, and
+   the hosts. The host counts are the panel's figures above, so the sentence
+   that repeated them has gone; the versions are chips, not one long line. */
+function detailRow(p, id) {
+  const v = p.verdicts || {};
+  const scopes = [['all', 'Everywhere'], ['endpoint', 'On endpoints'], ['server', 'On servers']];
+  const versions = p.versions || [];
+  return `<tr class="vdetail"><td colspan="6">
+    <div class="vpanel swpanel">
+      <section class="dsec"><h4>Versions in use <span>${num(p.version_count || versions.length)}</span></h4>
+        ${versions.length ? `<div class="swvers">${versions.map((x) => `<span>${esc(x)}</span>`).join('')}</div>`
+          : '<p class="vpanel-note">No version reported.</p>'}
+      </section>
+      <section class="dsec"><h4>Your verdict</h4>
+        {# The reason comes FIRST because it is saved with whichever verdict you
+           click next, and a field that appears below the buttons reads as
+           something you fill in afterwards -- which would silently record an
+           empty reason on every verdict set before reaching it. #}
+        <label class="swreason-field"><span class="swreason-label">Reason, saved with the verdict you set next</span>
+          <input class="swreason" data-for="${esc(id)}" type="text"
+                 placeholder="Why is this here, or why should it not be?"
+                 value="${esc((v[filters.scope] || v.all || {}).reason || '')}"></label>
+        <div class="swscopes">
+        ${scopes.map(([s, label]) => `
+          <div class="swverdict">
+            <span class="tglabel">${label}</span>
+            <span class="nx-seg" role="group" aria-label="Verdict ${esc(label.toLowerCase())}">${['acceptable', 'questionable', 'unwanted'].map((verd) => `
+              <button class="btn" data-set="${esc(id)}" data-scope="${s}" data-verdict="${verd}"
+                      aria-pressed="${(v[s] || {}).verdict === verd}">${verd}</button>`).join('')}</span>
+            <button class="btn btn-quiet" data-set="${esc(id)}" data-scope="${s}" data-verdict=""
+                    ${v[s] ? '' : 'disabled'}>clear</button>
+            ${v[s] ? `<span class="vsub swdecided">${esc(v[s].decided_by || '')} ·
+                      ${esc(fmtDate(v[s].decided_at || ''))}${
+                      v[s].reason ? ' · ' + esc(v[s].reason) : ''}</span>` : ''}
+          </div>`).join('')}
+        </div>
+      </section>
+      <section class="dsec"><h4>Affected assets <span>${num(p.hosts)}</span></h4>
+        <div class="swassets" data-assets-for="${esc(id)}">
+          <p class="vpanel-note">Each host, the versions it runs, and anything the console found in a
+            recycle bin, backup or archive folder on it.</p>
+          <div class="vpanel-actions"><button class="btn" data-assets="${esc(id)}">See affected assets</button></div>
+        </div>
+      </section>
+    </div>
+  </td></tr>`;
+}
+
+function renderDeps() {
+  $('#depcount').textContent = `${num(deps.length)} recorded`;
+  $('#deps').innerHTML = deps.length ? `
+    <table class="vt"><thead><tr>
+      <th>Software</th><th>Required by</th><th>Applies to</th><th style="width:80px"></th>
+    </tr></thead><tbody>
+    ${deps.map((d) => `<tr>
+      <td><b>${esc(d.product)}</b><div class="vsub">${esc(d.vendor)}</div></td>
+      <td>${esc(d.required_by)}${d.note ? `<div class="vsub">${esc(d.note)}</div>` : ''}</td>
+      <td><span class="vmono">${d.host_pattern ? `pattern: ${esc(d.host_pattern)}`
+        : (d.host_list || []).length ? esc((d.host_list || []).join(', '))
+        : 'wherever it is installed'}</span>
+        ${d.covered_hosts == null ? ''
+          : d.covered_hosts === 0 && d.installed_hosts
+            ? `<div class="vsub" style="color:var(--warn)">Matches none of the ${num(d.installed_hosts)} hosts with ${esc(d.product)} installed: a pattern is host-name wildcards (e.g. <code>srv-*</code>), not a scope like "Servers". Remove it and record it again.</div>`
+          : d.installed_hosts
+            ? `<div class="vsub">${num(d.covered_hosts)} of ${num(d.installed_hosts)} hosts with it installed</div>`
+            : `<div class="vsub">${esc(d.product)} is not on any host in the inventory</div>`}</td>
+      <td><button class="btn btn-quiet" data-deldep="${d.id}">Remove</button></td>
+    </tr>`).join('')}</tbody></table>`
+    : `<div class="emptystate panel"><b>No dependencies recorded yet.</b>
+       <span class="hint">Use “Record a dependency” above to note that one product
+       requires another — for example that Apache NiFi needs Chrome installed.
+       Nothing upstream tells us this, so it only exists once someone writes it down.</span></div>`;
+}
+
+/* ------------------------------------------------------------- packages view
+ *
+ * "A package is named in the news -- do we run it?"
+ *
+ * The whole inventory is fetched once (~26 MB, ~40k rows) and every lookup runs
+ * in the browser. That is deliberate: during an incident you want to try six
+ * spellings of a package name in ten seconds, not wait on a round trip each
+ * time.
+ *
+ * STALENESS IS THE POINT, NOT A FOOTNOTE. More than half these projects were
+ * last scanned months ago, so a MISS is the dangerous answer -- "we don't run
+ * it" reads as all-clear when it may only mean "we didn't look recently". Every
+ * result states the scan age it was derived from, and a miss says how much of
+ * the estate could not have told us either way.
+ */
+let pkgs = null;              /* the inventory, fetched once */
+let pkgAnswers = null;        /* last lookup, so filters re-render without re-matching */
+
+const PKG_STALE_DAYS = 30;
+
+/* How old the data under this view is: the estate inventory, or the
+   Checkmarx package pull. */
+function dataAge() {
+  if (!data) return '';
+  const pkg = ['packages', 'advisories', 'malicious'].includes(filters.view);
+  const at = pkg ? data.checkmarx_at : data.inventory_at;
+  const what = pkg ? 'Checkmarx packages pulled' : 'Estate inventory loaded';
+  return ` · ${what} ${at ? esc(fmtStamp(at)) : 'never'}`;
+}
+
+function daysSinceIso(iso) {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? null : Math.floor((Date.now() - t) / 86400000);
+}
+
+async function loadPackages() {
+  if (pkgs) return pkgs;
+  $('#pkgresult').innerHTML = '<div class="loading">Loading the package inventory…</div>';
+  try {
+    pkgs = await vmGet('/api/packages');
+  } catch (e) {
+    $('#pkgresult').innerHTML = `<div class="failstate panel"><b>Could not load the package inventory.</b>
+      <div class="vmeta">${esc(e.message || e)}</div></div>`;
+    return null;
+  }
+  /* Index once. Lower-cased name -> rows, plus a sorted name list for substring
+     matching, because a news item names "left-pad" and the inventory may hold
+     "@scope/left-pad". */
+  pkgs.index = new Map();
+  for (const p of (pkgs.packages || [])) {
+    const k = String(p.packageName || '').toLowerCase();
+    if (!pkgs.index.has(k)) pkgs.index.set(k, []);
+    pkgs.index.get(k).push(p);
+  }
+  pkgs.names = Array.from(pkgs.index.keys());
+  return pkgs;
+}
+
+function renderPkgLimits() {
+  const box = $('#pkg-limits');
+  if (!pkgs) { box.innerHTML = ''; return; }
+  const ages = Object.values(pkgs.project_last_scan || {})
+    .map(daysSinceIso).filter((d) => d != null).sort((a, b) => a - b);
+  const stale = ages.filter((d) => d >= PKG_STALE_DAYS).length;
+  const median = ages.length ? ages[Math.floor(ages.length / 2)] : null;
+  box.innerHTML = `<b>Presence only — this cannot tell you a package is malicious.</b>
+    <span class="vmeta">${num(pkgs.total)} packages · ${num(pkgs.projects)} projects ·
+    median last scan ${median == null ? '—' : median + 'd'} ·
+    ${num(stale)} scanned ${PKG_STALE_DAYS}d+ ago · see About this page</span>`;
+}
+
+/* Advisories collected by the pipeline that name a package we pull. This is the
+   half that does not need you to have heard about it first. Loose matching, by
+   instruction: a false positive costs a glance, a miss costs the whole point. */
+let pkgAdvisories = null;
+
+async function renderAdvisories() {
+  const box = $('#pkg-advisories');
+  if (!pkgAdvisories) {
+    try {
+      pkgAdvisories = await fetch(`${API}/package-advisories?days=120`).then((r) => r.json());
+    } catch (e) {
+      box.innerHTML = ''; return;
+    }
+  }
+  const items = pkgAdvisories.items || [];
+  // The malicious count is stated separately and first. Folded into the total
+  // it was invisible: one row that means "pull the build" read the same as 28
+  // that mean "bump a version when you next touch it".
+  const mal = pkgAdvisories.malicious_matched || 0;
+  $('#advcount').textContent =
+    (mal ? `${num(mal)} MALICIOUS · ` : '')
+    + `${num(items.length)} of ${countOf(pkgAdvisories.with_a_package_name, 'advisory item')} that carried a package name`
+    + ` · last ${num(pkgAdvisories.window_days)} days`;
+  if (!items.length) {
+    box.innerHTML = `<div class="pkgadv pkgadv-quiet">
+      <b>No advisory in the last ${num(pkgAdvisories.window_days)} days names a package we pull.</b>
+      <span class="vmeta">${countOf(pkgAdvisories.with_a_package_name, 'advisory item')} carried a
+      name that could be matched. Matching is loose and ignores version, so this is
+      “nothing named”, not “nothing affected”.</span></div>`;
+    return;
+  }
+  /* No inner heading: the tile header above already names this view, and the
+     count line beside it carries the numbers. A second header inside the tile
+     was a leftover from when this lived on the Packages view. */
+  box.innerHTML = `<div class="pkgadv">
+    <div class="pkg-scroll" style="max-height:clamp(360px,62vh,820px)">
+    <table class="vt advtbl" style="table-layout:fixed;width:100%"><thead><tr>
+      <th style="width:26%">Advisory</th><th>What it says</th>
+      <th style="width:24%" title="The packages in our inventory the advisory's name matched, and the versions we hold. Version is not compared: check whether ours is affected">We pull · our versions</th>
+      <th style="width:80px;text-align:right" title="Projects that pull any of the matched packages">Projects</th>
+      <th style="width:72px;text-align:right" title="Of those projects, how many list it as a direct dependency rather than pulling it in through another package">Direct</th>
+      <th style="width:72px;text-align:right" title="Of those projects, how many Checkmarx saw actually calling the package's code">Used</th>
+    </tr></thead><tbody>
+    ${items.slice(0, 60).map((a) => {
+      /* Every name that matched, not the first two cut to "com.fasterxml.jacks…":
+         which artifact we pull is what a reader checks first. */
+      const pulled = a.matched_packages.slice(0, 3);
+      const more = a.matched_packages.length - pulled.length;
+      const vers = (a.versions || []).slice(0, 4);
+      const moreV = (a.version_count || vers.length) - vers.length;
+      // The advisory's name again, when it is the one package we pull, says nothing.
+      const same = a.matched_packages.length === 1 && a.matched_packages[0] === a.advisory;
+      return `<tr class="${a.malicious ? 'malrow' : ''}">
+      <td><div class="advname">${esc(a.advisory)}</div>
+        ${a.malicious ? '<div><span class="vflag mal">malicious</span></div>' : ''}
+        ${a.cve ? `<div class="vsub">${esc(a.cve)}</div>` : ''}</td>
+      <td>${a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener">${shortText(a.title, 140)}</a>`
+                  : shortText(a.title, 140)}</td>
+      <td>${same ? '<div class="vsub">the same package</div>'
+                 : pulled.map((n) => `<div class="advname">${esc(n)}</div>`).join('')}${
+        more > 0 ? `<div class="vsub">and ${countOf(more, 'other')}</div>` : ''}
+        ${vers.length ? `<div class="vsub advvers">${esc(vers.join(', '))}${moreV > 0 ? ` and ${num(moreV)} more` : ''}</div>`
+                      : '<div class="vsub">version not recorded</div>'}</td>
+      <td class="num">${num(a.project_count)}</td>
+      <td class="num">${a.direct ? num(a.direct) : '<span class="dim">0</span>'}</td>
+      <td class="num">${a.used ? `<b>${num(a.used)}</b>` : '<span class="dim">0</span>'}</td>
+    </tr>`;
+    }).join('')}
+    ${items.length > 60 ? `<tr><td colspan="6" class="vfoot">Showing 60 of
+      ${num(items.length)}.</td></tr>` : ''}
+    </tbody></table></div></div>`;
+}
+
+let pkgMalicious = null;
+
+async function renderMalicious() {
+  const box = $('#pkg-malicious');
+  if (!pkgMalicious) {
+    try {
+      pkgMalicious = await fetch(`${API}/malicious-packages`).then((r) => r.json());
+    } catch (e) { box.innerHTML = ''; return; }
+  }
+  const d = pkgMalicious;
+
+  /* "Not swept" and "swept, nothing found" are different statements and the
+     page must not render them the same. A reassuring zero over a sweep that
+     never ran is the worst output this view could produce. */
+  if (!d.swept) {
+    $('#malcount').textContent = 'not swept yet';
+    $('#malcoverage').innerHTML = '';
+    box.innerHTML = `<div class="pkgadv pkgadv-quiet">
+      <b>No sweep has run yet.</b>
+      <span class="vmeta">This is not a clean result — nothing has been checked.
+      Refresh the <b>osv</b> source to sweep the dependency inventory.</span></div>`;
+    return;
+  }
+
+  /* Counted apart, because they are different claims and a single total reads
+     as the stronger one. */
+  $('#malcount').textContent = d.malicious_versions
+    ? [`${countOf(d.version_specific || 0, 'affected version')}`,
+       d.package_level ? `${num(d.package_level)} to check` : null,
+       `in ${num(d.versions_checked)} checked`].filter(Boolean).join(' · ')
+    : `none in ${num(d.versions_checked)} versions checked`;
+
+  /* Coverage is stated on every render, not only when something is wrong: the
+     reader needs to know what share of the inventory the answer covers before
+     they can trust a zero. */
+  /* The count is already stated by the sentence this is dropped into, so a
+     single reason does not repeat it -- "14 could not be asked about: 14 no OSV
+     ecosystem for Bower" was the first draft. Several reasons do need their own
+     counts to be readable. */
+  const ur = d.unevaluated_reasons || [];
+  const reasons = ur.length === 1
+    ? esc(ur[0][0])
+    : ur.map(([why, n]) => `${num(n)} ${esc(why)}`).join(' · ');
+  const demoSweep = d.synthetic || d.hits.some((h) => h.osv_ids.some((id) => id.startsWith('DEMO-')));
+  $('#malcoverage').innerHTML = demoSweep ? 'Fictional package sweep from the Acme demo.' : `<b>${num(d.versions_checked)}</b> distinct versions
+    checked against OSV.dev out of <b>${num(d.inventory_rows)}</b> inventory rows.
+    ${d.unevaluated_count
+      ? `<span class="vmeta">${num(d.unevaluated_count)} could not be asked about — ${reasons}.</span>`
+      : '<span class="vmeta">Everything in a supported ecosystem was checked.</span>'}
+    ${d.lookup_failures
+      ? `<span class="vmeta">${countOf(d.lookup_failures, 'lookup')} failed: counted as unchecked, not clean.</span>`
+      : ''}`;
+
+  if (!d.hits.length) {
+    box.innerHTML = `<div class="pkgadv pkgadv-quiet">
+      <b>No version this estate ships is a known-malicious release.</b>
+      <span class="vmeta">Checked ${num(d.versions_checked)} distinct versions. OSV compares
+      the version itself, so this is a stronger statement than the Advisories view
+      can make — but it covers only what OSV knows about today.</span></div>`;
+    return;
+  }
+
+  box.innerHTML = `<div class="pkgadv">
+    <div class="pkg-scroll" style="max-height:clamp(360px,62vh,820px)">
+    <table class="vt"><thead><tr>
+      <th style="width:200px">Package</th><th style="width:118px">Version</th>
+      <th style="width:84px">Registry</th>
+      <th style="width:138px">${demoSweep ? 'Demo record' : 'OSV record'}</th><th style="width:150px">Affected</th>
+      <th style="width:96px">How</th>
+      <th style="width:92px;text-align:right">Last scan</th>
+      <th style="padding-left:24px">Projects</th>
+    </tr></thead><tbody>
+    ${d.hits.map((h) => {
+      /* The OLDEST scan across the projects holding it. A hit is only as
+         current as the scan that found it, and the same staleness rule the
+         Packages view uses applies here -- more so, because this row asks
+         somebody to pull a build. */
+      const age = daysSinceIso(h.oldest_scan);
+      const old = age != null && age >= PKG_STALE_DAYS;
+      /* A package-level record flags the package at ANY version, so it does not
+         say we are running malicious code -- only that we reference something
+         pulled for malware. bable-loader is the live example: npm removed the
+         malicious 1.0.0/1.0.1 in 2017 and what resolves now is an empty
+         "security holding package". Rendering that identically to an in-range
+         hit tells the reader something untrue. */
+      const pkgLevel = h.match_basis === 'package';
+      return `<tr class="${pkgLevel ? 'maybrow' : 'malrow'}">
+      <td class="vmono">${esc(h.name)}
+        <div><span class="vflag ${pkgLevel ? 'maybe' : 'mal'}">${
+          pkgLevel ? 'check' : 'malicious'}</span>${
+          h.dev_only ? ' <span class="vflag mute">dev only</span>' : ''}</div></td>
+      <td class="vmono">${esc(h.version)}</td>
+      <td>${esc(h.repository ? cxWord(REPO_WORD, h.repository) : (h.ecosystem || '—'))}</td>
+      <td class="vmono"><a href="${esc(h.url)}" target="_blank" rel="noopener">${
+        esc(h.osv_ids[0])}</a>${h.osv_ids.length > 1 ? ` +${h.osv_ids.length - 1}` : ''}</td>
+      <td class="vmono vsub" style="max-width:none">${esc((h.affected || []).join(', ') || '—')}</td>
+      <td>${h.direct ? '<span class="vflag warn">direct</span>'
+                     : /* Plain text, not .vsub: on the tinted row .vsub was close
+                          to invisible, and "is this a dependency we chose" is
+                          half of how a reader triages the row. */
+                       `<span class="vmono">${esc((h.relation || 'transitive').toLowerCase())}</span>`}</td>
+      <td class="num" title="${esc(h.oldest_scan || 'never scanned')}">${
+        age == null ? '<span class="vsub">never</span>'
+                    : `<span class="${old ? 'stale' : ''}">${num(age)}d</span>`}</td>
+      <!-- Projects LAST. It is the only variable-width column, and in the middle
+           of the row it pushed How and Last scan ~650px away from the package
+           they describe. At the end, its spare width trails off harmlessly. -->
+      <td class="vsub" style="max-width:none;padding-left:24px">${esc(h.projects.slice(0, 2).join(', '))}${
+        h.projects.length > 2 ? ` +${h.projects.length - 2}` : ''}</td>
+    </tr>`;
+    }).join('')}
+    </tbody></table></div></div>`;
+}
+
+/* Packages a news article named, read out of it by the AI.
+   Every row says so ("named by AI from BleepingComputer, 30 Oct 2026") and
+   carries the article's own sentence and link: the model only pointed at the
+   sentence, it is not the source. Matched against the inventory on the server,
+   so the version verdict is ours, from the versions the ARTICLE prints. Rows we
+   do not pull are kept, folded away -- "named in the news, we don't pull it"
+   is an answer. Everything from the article or the model goes through esc(). */
+let aiNews = null;
+
+const AI_VERDICT = {
+  ours_named: ['mal', 'our version is named'],
+  versions_not_named: ['warn', 'we pull it'],
+  ours_not_named: ['maybe', 'other versions'],
+  unknown: ['mute', 'not matched yet'],
+  not_pulled: ['mute', "we don't pull it"],
+};
+const AI_CLAIM = { malicious: 'mal', compromised: 'mal', vulnerable: 'warn', other: 'mute' };
+
+function aiNewsSource(r) {
+  const head = r.url
+    ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(String(r.title || '').slice(0, 110))}</a>`
+    : esc(String(r.title || '').slice(0, 110));
+  return `${head}
+    <div class="vsub" style="max-width:none">"${esc(r.quote)}"</div>
+    <div class="vmono vsub" style="max-width:none">${esc(r.attribution)}</div>`;
+}
+
+function aiNewsConfirmed(r) {
+  return r.confirmed_by && r.confirmed_url
+    ? `<a href="${esc(r.confirmed_url)}" target="_blank" rel="noopener">confirmed by ${esc(r.confirmed_by)}</a>`
+    : '<span class="vsub">not in OSV or GitHub yet</span>';
+}
+
+function aiNewsWePull(r) {
+  const [cls, label] = AI_VERDICT[r.verdict] || AI_VERDICT.unknown;
+  const ours = (r.our_versions || []).join(', ');
+  const as = (r.matched_packages || []).filter((n) => n !== r.package);
+  return `<span class="vflag ${cls}">${esc(label)}</span>${
+    ours ? `<div class="vmono vsub" style="max-width:none">we hold ${esc(ours)}</div>` : ''}${
+    as.length ? `<div class="vsub" style="max-width:none">as ${esc(as.slice(0, 2).join(', '))}</div>` : ''}`;
+}
+
+function aiNewsTable(rows, withProjects) {
+  return `<div class="pkg-scroll" style="max-height:clamp(300px,52vh,700px)">
+    <table class="vt"><thead><tr>
+      <th style="width:190px">Package</th><th>Named in the news</th>
+      <th style="width:120px">Versions named</th>
+      ${withProjects ? '<th style="width:160px">We pull</th><th style="width:170px">Projects</th>' : ''}
+      <th style="width:150px">Advisory</th>
+    </tr></thead><tbody>
+    ${rows.map((r) => `<tr class="${withProjects && r.verdict === 'ours_named' ? 'malrow' : ''}">
+      <td class="vmono">${esc(r.package)}
+        <div><span class="vflag ${AI_CLAIM[r.claim] || 'mute'}">${esc(r.claim)}</span>
+          <span class="vflag mute">${esc(r.registry)}</span></div></td>
+      <td>${aiNewsSource(r)}</td>
+      <td class="vmono vsub" style="max-width:none">${
+        esc((r.versions || []).join(', ') || 'none named')}</td>
+      ${withProjects ? `<td>${aiNewsWePull(r)}</td>
+      <td class="vsub" style="max-width:none">${esc((r.projects || []).slice(0, 2).join(', '))}${
+        r.project_count > 2 ? ` +${num(r.project_count - 2)}` : ''}</td>` : ''}
+      <td>${aiNewsConfirmed(r)}</td>
+    </tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+async function renderAiNews() {
+  const box = $('#pkg-ainews');
+  if (!aiNews) {
+    try {
+      aiNews = await fetch(`${API}/ai-news-packages?days=90`).then((r) => r.json());
+    } catch (e) { box.innerHTML = ''; return; }
+  }
+  const d = aiNews;
+  const pulled = d.pulled || [], unknown = d.unknown || [], filed = d.not_pulled || [];
+  const named = pulled.length + unknown.length + filed.length;
+  $('#ainewscount').textContent = named
+    ? [`${num(pulled.length)} we pull`, unknown.length ? `${num(unknown.length)} not matched` : null,
+       `${num(filed.length)} we don't`].filter(Boolean).join(' · ')
+    : 'none named';
+  $('#ainewsnote').innerHTML = `<b>Named by AI, checked against the article.</b>
+    The AI reads security news that mentions a package registry and names the packages it
+    reports; a name is kept only when the article contains the quoted sentence word for word
+    and that sentence names it. Only the article's public text is sent. Matching against what
+    we pull, and the version verdict, are done here from the versions the article prints.
+    <span class="vmeta">${countOf(d.articles_asked, 'article')} read in the last ${num(d.window_days)} days${
+      d.articles_failed ? `, ${num(d.articles_failed)} could not be read and will be retried` : ''}${
+      d.last_asked_at ? ` · last ${esc(d.last_asked_at.slice(0, 16).replace('T', ' '))} UTC` : ''}.</span>`;
+
+  if (!named) {
+    box.innerHTML = `<div class="pkgadv pkgadv-quiet">
+      <b>${d.enabled === false ? 'Switched off (EW_AI_PACKAGE_NEWS=false).'
+          : d.articles_asked ? 'No article read named a package.'
+          : 'No article has been read yet.'}</b>
+      <span class="vmeta">${d.enabled === false ? 'Nothing is read while it is off.'
+          : 'It runs in the daily refresh, straight after collection, for news that mentions a registry or a supply-chain attack.'}</span></div>`;
+    return;
+  }
+  const kept = pulled.concat(unknown);
+  box.innerHTML = `<div class="pkgadv">
+    ${kept.length ? aiNewsTable(kept, true)
+      : '<div class="pkgadv-quiet"><b>No package the news named is one we pull.</b></div>'}
+    ${filed.length ? `<details style="margin-top:10px">
+      <summary>Named in the news, we don't pull it (${num(filed.length)})</summary>
+      ${aiNewsTable(filed, false)}</details>` : ''}
+  </div>`;
+}
+
+function pkgLookup() {
+  const needles = ($('#pkgq').value || '')
+    .split(/[\n,]/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (!needles.length) { pkgAnswers = null; renderPackages(); return; }
+
+  pkgAnswers = needles.map((needle) => {
+    const hits = [];
+    for (const name of pkgs.names) {
+      if (name.includes(needle)) hits.push(...pkgs.index.get(name));
+    }
+    return { needle, hits };
+  });
+  renderPackages();
+}
+
+/* Checkmarx's own enum values, in words. Anything not
+   listed shows as Checkmarx sent it. */
+const USAGE_WORD = { UnUsed: 'not used', PackageSourceCodeNotAvailable: 'no source to check' };
+const REPO_WORD = { Npm: 'npm', Nuget: 'NuGet', Pip: 'PyPI', GoModules: 'Go', Maven: 'Maven' };
+const cxWord = (map, v) => (v ? (map[v] || v) : '—');
+
+/* One table, used by both the browse-everything view and each search result,
+   so the two can never drift apart in columns or formatting. */
+function pkgTable(rows, cap = 400) {
+  if (!rows.length) return '';
+  return `<div class="pkg-scroll"><table class="vt">
+    <thead><tr>
+      <th>Package</th><th style="width:120px">Version</th><th style="width:88px">Registry</th>
+      <th>Project</th><th style="width:96px">How</th><th style="width:104px">Usage</th>
+      <th style="width:104px">Last scan</th>
+    </tr></thead><tbody>
+    ${rows.slice(0, cap).map((r) => {
+      const age = daysSinceIso((pkgs.project_last_scan || {})[r.projectName]);
+      const old = age != null && age >= PKG_STALE_DAYS;
+      return `<tr>
+        <td class="vmono">${esc(r.packageName)}</td>
+        <td class="vmono">${esc(r.packageVersion || '—')}</td>
+        <td>${esc(cxWord(REPO_WORD, r.packageRepository))}</td>
+        <td class="vsub" style="max-width:none">${esc(r.projectName || '—')}</td>
+        <td>${r.relation === 'Direct'
+          ? '<span class="vflag acc">direct</span>' : esc(r.relation || '—')}</td>
+        <td>${r.usage === 'Used'
+          ? '<span class="vflag warn">used</span>'
+          : `<span class="vsub" title="${esc(r.usage || '')}">${esc(cxWord(USAGE_WORD, r.usage))}</span>`}</td>
+        <td class="num">${age == null ? '—'
+          : `<span class="${old ? 'stale' : ''}">${num(age)}d</span>`}</td>
+      </tr>`;
+    }).join('')}
+    ${rows.length > cap ? `<tr><td colspan="7" class="vfoot">Showing ${num(cap)} of
+      ${num(rows.length)} — narrow with the search box or the filters above.</td></tr>` : ''}
+  </tbody></table></div>`;
+}
+
+function pkgRowPasses(p) {
+  if (filters.pkgrepo && p.packageRepository !== filters.pkgrepo) return false;
+  if (filters.pkgrel && p.relation !== filters.pkgrel) return false;
+  if (filters.pkguse && p.usage !== filters.pkguse) return false;
+  if (filters.pkgage) {
+    const age = daysSinceIso((pkgs.project_last_scan || {})[p.projectName]);
+    const isStale = age != null && age >= PKG_STALE_DAYS;
+    if (filters.pkgage === 'stale' && !isStale) return false;
+    if (filters.pkgage === 'fresh' && isStale) return false;
+  }
+  return true;
+}
+
+async function renderPackages() {
+  $$('#packages-view .btn[data-f]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(filters[b.dataset.f] === b.dataset.v));
+  });
+  if (!await loadPackages()) return;
+  renderPkgLimits();
+
+  /* Render the existing inventory and use search to narrow the results. */
+  if (!pkgAnswers) {
+    const all = (pkgs.packages || []).filter(pkgRowPasses);
+    $('#pkgcount').textContent =
+      `${num(all.length)} of ${num(pkgs.total)} packages`
+      + (all.length !== pkgs.total ? ' · filtered' : '');
+    $('#pkgresult').innerHTML = `<div class="pkgblock">
+      <div class="pkghead"><b>Everything we pull</b>
+        <span class="vmeta">${countOf(all.length, 'row')} ·
+          ${countOf(new Set(all.map((r) => r.projectName)).size, 'project')} ·
+          type a name above to narrow it</span></div>
+      ${pkgTable(all)}
+    </div>`;
+    return;
+  }
+
+  const ages = Object.values(pkgs.project_last_scan || {})
+    .map(daysSinceIso).filter((d) => d != null);
+  const staleProjects = ages.filter((d) => d >= PKG_STALE_DAYS).length;
+
+  const blocks = pkgAnswers.map(({ needle, hits }) => {
+    const rows = hits.filter(pkgRowPasses);
+    if (!rows.length) {
+      /* A miss is the answer that needs the most care. */
+      return `<div class="pkgblock">
+        <div class="pkghead"><b>${esc(needle)}</b>
+          <span class="vflag good">not found</span></div>
+        <div class="vpanel-note">No project in the inventory pulls a package whose name contains
+          “${esc(needle)}”.${hits.length ? ` (The filters above hid ${countOf(hits.length, 'matching row')}.)` : ''}
+          <br><b>Read this with care:</b> ${num(staleProjects)} of ${countOf(pkgs.projects, 'project')}
+          were last scanned ${PKG_STALE_DAYS}d or more ago, and projects never scanned are absent
+          entirely — so this means “not seen”, not “not present”.</div>
+      </div>`;
+    }
+    const projects = new Set(rows.map((r) => r.projectName));
+    const used = rows.filter((r) => r.usage === 'Used').length;
+    const direct = rows.filter((r) => r.relation === 'Direct').length;
+    const staleRows = rows.filter((r) => {
+      const a = daysSinceIso((pkgs.project_last_scan || {})[r.projectName]);
+      return a != null && a >= PKG_STALE_DAYS;
+    }).length;
+
+    return `<div class="pkgblock">
+      <div class="pkghead"><b>${esc(needle)}</b>
+        <span class="vflag warn">found</span>
+        <span class="vmeta">${countOf(rows.length, 'row')} · ${countOf(projects.size, 'project')} ·
+          ${num(direct)} direct · ${num(used)} confirmed in use</span></div>
+      ${pkgTable(rows)}
+      ${staleRows ? `<div class="vpanel-note"><b>${num(staleRows)}</b> of these
+        ${countOf(rows.length, 'row')} come from a scan ${PKG_STALE_DAYS}d or older, so the version
+        shown may not be what is in the repository today.</div>` : ''}
+    </div>`;
+  }).join('');
+
+  const totalHits = pkgAnswers.reduce((n, a) => n + a.hits.filter(pkgRowPasses).length, 0);
+  const found = pkgAnswers.filter((a) => a.hits.filter(pkgRowPasses).length).length;
+  $('#pkgcount').textContent =
+    `${num(found)} of ${num(pkgAnswers.length)} looked up are present · ${countOf(totalHits, 'row')}`;
+  $('#pkgresult').innerHTML = blocks;
+}
+
+let stale = null;
+async function renderStale() {
+  if (!stale) {
+    $('#stale').innerHTML = '<div class="loading">Loading…</div>';
+    try {
+      stale = await fetch(`${API}/locations`).then((x) => x.json());
+    } catch (e) {
+      $('#stale').innerHTML = `<div class="emptystate panel"><b>Could not load.</b>
+        <div class="vmono">${esc(e.message || e)}</div></div>`;
+      return;
+    }
+  }
+  $$('#stale-view .btn[data-f]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(filters[b.dataset.f] === b.dataset.v));
+  });
+
+  const q = (filters.sq || '').trim().toLowerCase();
+  const rows = (stale.items || []).filter((i) =>
+    (!filters.skind || i.kind === filters.skind)
+    && (!q || `${i.host} ${i.path}`.toLowerCase().includes(q)));
+
+  const k = stale.by_kind || {};
+  $('#stalecount').textContent =
+    `${num(rows.length)} of ${num(stale.total)} · ${countOf(stale.hosts, 'host')}`
+    + ` · ${num(k.recycle || 0)} recycle, ${num(k.archive || 0)} backup, ${num(k.temp || 0)} temp`;
+
+  $('#stale').innerHTML = rows.length ? `
+    <div class="vtwrap" style="--vt-height:calc(100vh - 380px);min-height:380px">
+    <table class="vt"><thead><tr>
+      <th style="width:260px">Host</th><th style="width:150px">Where</th><th>Path</th>
+    </tr></thead><tbody>
+    ${rows.slice(0, 500).map((i) => `<tr>
+      <td class="vmono">${esc(i.host)}</td>
+      <td><span class="vflag q">${esc(i.kind)}</span></td>
+      <td class="va-path">${esc(i.path)}</td>
+    </tr>`).join('')}
+    ${rows.length > 500 ? `<tr><td colspan="3" class="vfoot">Showing 500 of
+      ${num(rows.length)} — narrow the filters to see the rest.</td></tr>` : ''}
+    </tbody></table></div>`
+    : `<div class="emptystate panel"><b>${stale.swept
+        ? 'Nothing matches these filters.'
+        : 'No console sweep has run yet.'}</b>
+       <div class="vmono">${stale.swept
+        ? `On record: ${countOf(stale.total, 'stale location')}.`
+        : 'This reads the cached sweeps, so there is nothing to look at yet — which is not the same as nothing to find.'}</div></div>`;
+}
+
+function set(sel, text, cls) {
+  const el = $(sel);
+  el.textContent = text;
+  el.classList.remove('pending', 'alert', 'ok', 'warn');
+  if (cls) el.classList.add(cls);
+}
+
+/* ------------------------------------------------------------------ events */
+$('#pkglookup').addEventListener('click', pkgLookup);
+$('#pkgclear').addEventListener('click', () => {
+  $('#pkgq').value = ''; pkgAnswers = null; renderPackages();
+});
+/* Ctrl/Cmd+Enter runs the lookup: the box is a textarea so plain Enter has to
+   stay as a newline -- pasting a list is the main way this gets used. */
+$('#pkgq').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); pkgLookup(); }
+});
+$('#pkgcsv').addEventListener('click', () => {
+  if (!pkgAnswers) return;
+  const rows = [];
+  for (const { needle, hits } of pkgAnswers) {
+    for (const r of hits.filter(pkgRowPasses)) {
+      rows.push([needle, r.packageName, r.packageVersion, r.packageRepository,
+                 r.projectName, r.relation, r.usage,
+                 daysSinceIso((pkgs.project_last_scan || {})[r.projectName])]);
+    }
+  }
+  downloadCSV('package-lookup.csv',
+    ['searched', 'package', 'version', 'registry', 'project', 'relation',
+     'usage', 'project_scan_age_days'], rows);
+});
+$('#pkgrefresh').addEventListener('click', async (e) => {
+  const btn = e.target;
+  btn.disabled = true; btn.textContent = 'Refreshing…';
+  try {
+    /* vmPost, not a hand-rolled fetch: it already carries the X-Requested-With
+       header the Flask CSRF guard demands, and getting that wrong is a 403 that
+       reads like a permissions problem. */
+    const r = await vmPost('/api/refresh?source=checkmarx');
+    if (!r.refreshed) alert((r.errors || []).join('\n') || 'Checkmarx refresh did not run.');
+    pkgs = null; pkgAnswers = null;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Refresh Checkmarx';
+    renderPackages();
+  }
+});
+
+$('#sq').addEventListener('input', (e) => { filters.sq = e.target.value; renderStale(); });
+$('#stalecsv').addEventListener('click', () => {
+  const q = (filters.sq || '').trim().toLowerCase();
+  const rows = ((stale && stale.items) || []).filter((i) =>
+    (!filters.skind || i.kind === filters.skind)
+    && (!q || `${i.host} ${i.path}`.toLowerCase().includes(q)));
+  downloadCSV('stale-install-locations.csv', ['host', 'where', 'path'],
+              rows.map((i) => [i.host, i.kind, i.path]));
+});
+
+document.addEventListener('click', async (e) => {
+  const f = e.target.closest('.vmbar .btn[data-f]');
+  if (f) { filters[f.dataset.f] = f.dataset.v; render(); return; }
+
+  const th = e.target.closest('th[data-sort]');
+  if (th) {
+    const k = th.dataset.sort;
+    if (k === sortKey) sortDir = -sortDir; else { sortKey = k; sortDir = -1; }
+    render(); return;
+  }
+
+  const caret = e.target.closest('.vcaret');
+  if (caret) {
+    const id = caret.closest('.vrow').dataset.id;
+    /* One open at a time in the new look: the detail shows in a single pop-out
+       panel beside the table (look.js nxDetailPanels), so opening a row closes the last. */
+    if (expanded.has(id)) expanded.delete(id);
+    else { if (document.body.classList.contains('look-next')) expanded.clear(); expanded.add(id); }
+    render(); return;
+  }
+
+  const setBtn = e.target.closest('button[data-set]');
+  if (setBtn) {
+    const id = setBtn.dataset.set;
+    const [vk, pk] = id.split('|');
+    const p = data.products.find((x) => x.vendor_key === vk && x.product_key === pk);
+    const reason = document.querySelector(`.swreason[data-for="${CSS.escape(id)}"]`);
+    const scope = setBtn.dataset.scope;
+    const verdict = setBtn.dataset.verdict;
+    const r = await fetch(`${API}/classify`, {
+      /* X-Requested-With is the CSRF guard -- see app/main.py. These three
+         calls do not go through api(), which adds it centrally, so they carry
+         it themselves. */
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        vendor: p.vendor, product: p.product, host_kind: scope,
+        verdict, reason: reason ? reason.value : '' }),
+    });
+    if (!r.ok) { alert('Could not save that verdict.'); return; }
+    /* Patch the row we already hold rather than re-fetching the register.
+       Rebuilding it is a full scan of the inventory, and paying that on every
+       click would make triaging a list of products unbearable. The server is
+       the record; this is the same change applied to the copy on screen. */
+    p.verdicts = p.verdicts || {};
+    if (verdict) {
+      /* tojson, not quotes: the operator is a Windows account name like
+         DOMAIN\analyst, and a raw backslash inside a JS string literal is an
+         escape sequence that silently eats the next character. */
+      p.verdicts[scope] = { verdict, reason: reason ? reason.value : '',
+                            decided_by: {{ operator | tojson }},
+                            decided_at: new Date().toISOString() };
+    } else {
+      delete p.verdicts[scope];
+    }
+    p.reviewed = Object.keys(p.verdicts).length > 0;
+    render();
+    return;
+  }
+
+  const del = e.target.closest('button[data-deldep]');
+  if (del) {
+    await fetch(`${API}/dependencies/${del.dataset.deldep}`,
+                { method: 'DELETE', headers: { 'X-Requested-With': 'fetch' } });
+    await load(true); return;
+  }
+
+  const showAssets = e.target.closest('button[data-assets]');
+  if (showAssets) {
+    const id = showAssets.dataset.assets;
+    const [vk, pk] = id.split('|');
+    const p = data.products.find((x) => x.vendor_key === vk && x.product_key === pk);
+    const box = document.querySelector(`.swassets[data-assets-for="${CSS.escape(id)}"]`);
+    box.innerHTML = `<div class="loading nx-loading" role="status"><span class="nx-spin" aria-hidden="true"></span>
+      Listing the hosts…</div>`;
+    const r = await fetch(`${API}/assets?vendor=${encodeURIComponent(p.vendor)}`
+      + `&product=${encodeURIComponent(p.product)}`).then((x) => x.json());
+    /* Paths are the HOST's, not this product's. The console records them
+       against its own vulnerability names ("Apache", "Oracle Java"), which
+       cannot be joined to the 4,731 inventory product names without inventing
+       matches -- so they are labelled as what they are and shown beside the
+       machine. Sorted so hosts with something in a recycle bin come first. */
+    const note = r.hosts_with_stale
+      ? `<div class="vpanel-note"><b>${num(r.hosts_with_stale)}</b> of these
+         ${countOf(r.count, 'host')} have something in a recycle bin, backup or
+         archive folder. Paths below are everything the console recorded on that
+         machine, not only this product.</div>`
+      : `<div class="vpanel-note">Install paths come from the console sweeps and
+         exist only for software with an open finding, so a blank column means
+         no path was recorded — not that nothing is installed.</div>`;
+    /* One row per host on a grid, not a five-column table: in the 640px panel
+       the table ran to 981px, its paths and "explained by" off the edge, and a
+       host with six long paths stood a screen tall with its name halfway
+       down. Now the host and its versions share a line and its paths run the
+       panel's width beneath them. */
+    const kind = (k) => (k ? k.charAt(0).toUpperCase() + k.slice(1) : 'Unknown kind');
+    const rows = (r.assets || []).map((a) => {
+      const paths = a.paths || [];
+      const why = (a.explained_by || []).join(', ');
+      return `<div class="nx-arow" role="row">
+        <div role="cell"><span class="nx-hname">${vmHostName(a.host)}</span>
+          <span class="nx-hsub">${esc(kind(a.kind))}${why ? ` · explained by ${esc(why)}` : ''}</span></div>
+        <div role="cell"><span class="nx-hver">${esc(a.version || '—')}</span></div>
+        ${paths.length ? `<div role="cell" class="nx-apaths">${paths.slice(0, 6).map((pp) => `<div class="va-path">${
+            pp.kind !== 'live' ? `<span class="vflag q">${esc(pp.kind)}</span> ` : ''}${esc(pp.path)}</div>`).join('')}${
+            paths.length > 6 ? `<div class="nx-hsub">+${num(paths.length - 6)} more</div>` : ''}</div>` : ''}
+      </div>`;
+    }).join('');
+    box.innerHTML = note + `<div class="vasset-scroll"><div class="nx-alist" role="table"
+        aria-label="Hosts with ${esc(p.product)}">
+      <div class="nx-arow nx-dhead" role="row"><div role="columnheader">Host</div>
+        <div role="columnheader">Versions</div></div>
+      <div role="rowgroup">${rows}</div></div></div>`;
+    return;
+  }
+
+  if (e.target.id === 'adddep') await addDependency();
+  if (e.target.id === 'clearall') {
+    Object.assign(filters, { review: '', scope: '', plane: '', foot: '', flag: '', q: '' });
+    $('#q').value = ''; render();
+  }
+  if (e.target.id === 'csv') exportCsv();
+});
+
+$('#q').addEventListener('input', (e) => {
+  filters.q = e.target.value; $('#qclear').hidden = !e.target.value; render();
+});
+$('#qclear').addEventListener('click', () => {
+  filters.q = ''; $('#q').value = ''; $('#qclear').hidden = true; render();
+});
+$('#showos').addEventListener('change', () => load(true));
+
+async function addDependency() {
+  const product = prompt('Which software is present because something else needs it?\n\n'
+    + 'Enter the product name exactly as the register shows it (e.g. Chrome).');
+  if (!product) return;
+  const requiredBy = prompt(`What requires ${product}?\n\ne.g. Apache NiFi`);
+  if (!requiredBy) return;
+  const pattern = prompt('Which hosts? Leave blank for "wherever it is installed".\n\n'
+    + 'Wildcards over the short host name: * for any run of characters, commas\n'
+    + 'between alternatives. e.g. demo-dc-* for the colo estate.') || '';
+  const body = { product, required_by: requiredBy, host_pattern: pattern };
+  const match = (data.products || []).find(
+    (p) => p.product.toLowerCase() === product.toLowerCase());
+  if (match) body.vendor = match.vendor;
+  const r = await fetch(`${API}/dependencies`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify(body) });
+  if (!r.ok) { alert((await r.json()).detail || 'Could not save.'); return; }
+  filters.view = 'deps';
+  await load(true);
+}
+
+function exportCsv() {
+  const rows = visible();
+  const head = ['vendor', 'product', 'hosts', 'endpoints', 'servers', 'versions',
+                'verdict_all', 'verdict_endpoint', 'verdict_server', 'reason', 'required_by'];
+  const body = rows.map((p) => {
+    const v = p.verdicts || {};
+    return [p.vendor, p.product, p.hosts, p.endpoints, p.servers,
+            (p.versions || []).join(' '),
+            (v.all || {}).verdict || '', (v.endpoint || {}).verdict || '',
+            (v.server || {}).verdict || '',
+            (v.all || v.endpoint || v.server || {}).reason || '',
+            (p.dependencies || []).map((d) => d.required_by).join(' ')];
+  });
+  // csvCell (static/wall.js) quotes, and defuses a cell Excel would run.
+  const csv = [head, ...body].map((r) => r.map(csvCell).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'software-register.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+async function load(keepScroll) {
+  const y = keepScroll ? window.scrollY : 0;
+  const os = $('#showos').checked ? '?include_os=true' : '';
+
+  /* Paint BEFORE awaiting the register. The three package views fetch their own
+     data and do not read `data` at all, so blocking them on the register's
+     payload left the default view blank for about ten seconds while it waited
+     for something it never uses. render() is safe to call early: it returns
+     through the package branches before touching `data`, and the KPI block is
+     already guarded. */
+  render();
+
+  [data, deps] = await Promise.all([
+    fetch(`${API}${os}`).then((r) => r.json()),
+    fetch(`${API}/dependencies`).then((r) => r.json()).then((r) => r.dependencies || []),
+  ]);
+  render();
+  if (keepScroll) window.scrollTo(0, y);
+}
+
+$('#viewpick').addEventListener('change', (e) => {
+  filters.view = e.target.value;
+  render();
+});
+
+readState();
+// The picker is the view's control AND its label, so it has to show the state
+// restored from the URL or localStorage before the first render paints.
+$('#viewpick').value = filters.view;
+$('#q').value = filters.q;
+$('#qclear').hidden = !filters.q;
+if (typeof pageInfo === 'function') pageInfo({ into: '.nx-titlerow', at: 'end' });
+nxTabsFromSelect($('#viewpick'), $('#viewtabs'));
+load();
+</script>
+{% endblock %}
