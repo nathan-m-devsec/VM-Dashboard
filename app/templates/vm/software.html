@@ -47,6 +47,7 @@
     </optgroup>
     <optgroup label="On the estate">
       <option value="register">Register</option>
+      <option value="map">Map</option>
       <option value="stale">Stale copies</option>
       <option value="deps">Why installed</option>
     </optgroup>
@@ -129,6 +130,13 @@
       <tbody id="rows"><tr><td colspan="6" class="loading">Loading…</td></tr></tbody>
     </table>
   </div>
+</section>
+
+{# Block size is machines, colour is the worst open CVE (static/insights.js
+   nxSoftwareMap). A block opens the register on that product. #}
+<section class="tile" id="map-view" hidden>
+  <div class="tile-head"><h2>Software map</h2><span class="tile-note">bigger block, more machines · redder, worse</span></div>
+  <div class="nxi-host" id="softmap"><div class="loading">Loading…</div></div>
 </section>
 
 <section class="tile" id="packages-view" hidden>
@@ -388,6 +396,7 @@ function chip(v) {
    view answers, then the limit that stops it answering more. */
 const VIEW_SUB = {
   register: 'Third-party products <b>installed on the estate</b>, from the Rapid7 inventory, with the footprint and your verdict on each. OS packages excluded — the distro patches those.',
+  map: 'The same products, drawn: <b>block size is how many machines carry it, colour is its worst open CVE</b>.',
   deps: 'Software that is present <b>because something else requires it</b>. Recorded by hand; nothing upstream knows this.',
   stale: 'Installs found in <b>recycle bins, backups and archive folders</b>. Usually deletable outright.',
   packages: 'The dependency inventory of <b>what we build</b>, from Checkmarx. Answers “a package is in the news — do we pull it?”. Presence only: it reports neither maliciousness nor whether the version is affected.',
@@ -408,6 +417,7 @@ function render() {
     .some((k) => filters[k]);
 
   $('#register-view').hidden = filters.view !== 'register';
+  $('#map-view').hidden = filters.view !== 'map';
   $('#packages-view').hidden = filters.view !== 'packages';
   $('#advisories-view').hidden = filters.view !== 'advisories';
   $('#malicious-view').hidden = filters.view !== 'malicious';
@@ -435,6 +445,7 @@ function render() {
     set('#k4', num(explained));
   }
 
+  if (filters.view === 'map') return renderMap();
   if (filters.view === 'packages') return renderPackages();
   if (filters.view === 'advisories') return renderAdvisories();
   if (filters.view === 'malicious') { renderAiNews(); return renderMalicious(); }
@@ -1351,6 +1362,19 @@ function exportCsv() {
   a.download = 'software-register.csv';
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+let mapDrawn = false;
+function renderMap() {
+  if (mapDrawn) return;
+  mapDrawn = true;
+  nxSoftwareMap($('#softmap'), (p) => {
+    Object.assign(filters, { view: 'register', q: p.product, review: '', scope: '', plane: '', foot: '', flag: '' });
+    $('#q').value = p.product;
+    $('#qclear').hidden = false;
+    render();
+    window.scrollTo(0, 0);
+  });
 }
 
 async function load(keepScroll) {

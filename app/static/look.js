@@ -865,7 +865,7 @@ function nxCveBody(row, d) {
       </div></div>`;
 
   return `<div class="nx-cvd" data-cvh="${esc(d.cve_id)}">${nxCveHead(row, d.cve_id, counted.length)}
-    ${stats}${summary}${hosts}${rapid7}${findings}</div>`;
+    ${stats}<div class="dsec nx-reach"></div>${summary}${hosts}${rapid7}${findings}</div>`;
 }
 
 async function nxCveDrawer(row, rows) {
@@ -885,6 +885,7 @@ async function nxCveDrawer(row, rows) {
   /* Closed, or something else opened in the drawer meanwhile: leave it be. */
   if (seq !== nxCveSeq || !drawer.classList.contains('open') || !$(`[data-cvh="${CSS.escape(row.cve_id)}"]`, drawer)) return;
   openDrawer(nxCveBody(row, d));
+  if (d.hosts.length) nxReach($('.nx-reach', drawer), d); else $('.nx-reach', drawer).remove();
   $$('.nx-hrows', drawer).forEach((w) => clip(w, { height: 440, label: 'hosts', count: w.children.length }));
 }
 

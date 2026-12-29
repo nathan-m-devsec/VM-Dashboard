@@ -93,6 +93,7 @@ from app.models import (
     ItemDisposition,
     KevEntry,
     Source,
+    SourceRun,
     Vendor,
     VendorMatch,
 )
@@ -403,6 +404,12 @@ def _source_row(session: Session, c: Collector) -> Source:
     else:
         src.lane, src.kind, src.url, src.auth_kind = c.lane, c.kind, c.url, c.auth_kind
     return src
+
+
+def _note_run(session: Session, src: Source) -> None:
+    """Keep this run beside the ones before it; `src` holds only the latest."""
+    session.add(SourceRun(source=src.name, ran_at=src.last_run_at, status=src.last_status,
+                          item_count=0 if src.last_status == "error" else src.last_item_count or 0))
 
 
 # ---------------------------------------------------------------- gate inputs
@@ -1157,6 +1164,7 @@ def run(session: Session) -> dict:
             src.last_error = for_people(exc)
             summary["errors"] += 1
             log.error("%s failed: %s", collector.name, exc)
+            _note_run(session, src)
             session.commit()
             continue
 
@@ -1179,6 +1187,7 @@ def run(session: Session) -> dict:
             src.last_status = "partial" if partial else "ok"
             src.last_error = partial
             src.last_item_count = len(raws)
+            _note_run(session, src)
             session.commit()
         except Exception as exc:  # noqa: BLE001 - storing one feed must not stop the run either
             # Fetching was already guarded; storing was not, and one feed's
@@ -1191,6 +1200,7 @@ def run(session: Session) -> dict:
             src.last_status = "error"
             src.last_error = for_people(exc)
             summary["errors"] += 1
+            _note_run(session, src)
             session.commit()
             continue
         summary["ok"] += 1
@@ -1510,6 +1520,7 @@ def _collect_epss(session: Session) -> None:
         src.last_run_at = _utcnow()
         src.last_status = "error"
         src.last_error = for_people(exc)
+        _note_run(session, src)
         log.error("EPSS failed: %s", exc)
         return
 
@@ -1532,6 +1543,7 @@ def _collect_epss(session: Session) -> None:
     src.last_status = "ok"
     src.last_error = None
     src.last_item_count = added
+    _note_run(session, src)
     log.info("EPSS: %d new score row(s)", added)
 
 

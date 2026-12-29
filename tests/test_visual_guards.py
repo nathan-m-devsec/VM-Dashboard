@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "app" / "static"
 TEMPLATES = ROOT / "app" / "templates"
 CSS = "\n".join((STATIC / f).read_text(encoding="utf-8") for f in ("style.css", "vm.css", "look.css",
-                                                                   "visuals.css", "accents.css"))
+                                                                   "visuals.css", "accents.css",
+                                                                   "insights.css"))
 JS_AND_HTML = [p for p in STATIC.glob("*.js")] + list(TEMPLATES.rglob("*.html"))
 
 # Set at runtime by JS or inline style= (each with a fallback where it is read).

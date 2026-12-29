@@ -22,6 +22,13 @@
   <div class="queue" id="qa"><div class="loading">Loading…</div></div>
 </section>
 
+{# Every exploited CVE judged to be on our machines, against CISA's date
+   (static/insights.js nxDeadlines). A row opens the CVE's drawer. #}
+<section class="tile" id="q-deadlines" aria-labelledby="qd-h" style="margin-bottom:16px">
+  <div class="tile-head"><h2 id="qd-h">Patch deadlines</h2><span class="tile-note" id="qd-note">—</span></div>
+  <div class="nxi-host" id="deadlines"><div class="loading">Loading…</div></div>
+</section>
+
 {# The time buttons, kept as the page's own control but shown as the
    "Published" dropdown in the header (look.js nxRangeSelect). #}
 <div class="filters" data-nx-range hidden>
@@ -713,6 +720,7 @@ async function loadActions() {
   initSplit();
   startClock('');
   loadActions();
+  nxDeadlines($('#deadlines'), $('#qd-note'));
   fromHash();
   await render();
   window.addEventListener('hashchange', () => { if (fromHash()) { closeDrawer(); render(); } });

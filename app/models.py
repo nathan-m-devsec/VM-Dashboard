@@ -101,6 +101,22 @@ class Source(Base):
     items: Mapped[list["Item"]] = relationship(back_populates="source")
 
 
+class SourceRun(Base):
+    """One row each time a feed is read. `Source` keeps only its latest run, so
+    a feed that failed three days last week looked the same as one that never
+    has. A day with no row is a day the feed was not read, which the Collection
+    page draws apart from a failure (app/routes/insights.feed_history)."""
+    __tablename__ = "source_run"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(120), index=True)
+    ran_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    status: Mapped[str] = mapped_column(String(20))  # ok | partial | error
+    item_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Written by seed/feed_history_demo.py, never by a real run; the page says so.
+    simulated: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class Item(Base):
     __tablename__ = "item"
     __table_args__ = (UniqueConstraint("source_id", "external_id", name="uq_item_source_ext"),)

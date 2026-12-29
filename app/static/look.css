@@ -536,7 +536,7 @@ html[data-rail="open"] .look-next .nx-railbtn .ico { transform:scaleX(-1); }
 .look-next .nx-moved .vtwrap { max-height:none !important; }
 .look-next .repgrid { gap:16px; }
 .look-next .risktrack { width:56px; border-radius:3px; }
-.look-next .nx-sub .vmono { font:inherit; color:inherit; letter-spacing:0; }
+.look-next .nx-sub .vmono { font:inherit; color:inherit; letter-spacing:0; white-space:normal; }
 /* A row of tabs with a control at its far end (Sweeps: lenses, then the
    Findings | Solutions switch). The tabs' underline runs the full row. */
 .look-next .nx-tabrow { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 20px;

@@ -1095,7 +1095,7 @@ def cve_hosts(
             else:
                 source = "version"
             hosts.setdefault(_short_name(a["hostname"]), {
-                "hostname": a["hostname"], "plane": f.plane, "ip": a["ip"],
+                "hostname": a["hostname"], "plane": f.plane, "ip": a["ip"], "site": a["site"],
                 "product": a["product"], "version": a["version"], "source": source,
                 "third_party": third_party_repository(a["version"]) if source == "version" else None,
                 "release_ended": a["release_ended"], "last_scanned_at": a["last_scanned_at"],

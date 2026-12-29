@@ -173,6 +173,11 @@
     <p class="rep-foot" id="kev-foot"></p>
   </section>
 
+  <section class="tile repfull" id="rep-kevpace">
+    <div class="tile-head"><h2>Compared with last year</h2><span class="tile-note">CISA’s known-exploited list · every product, not only ours</span></div>
+    <div class="nxi-host" id="kevpace"><div class="loading">Loading…</div></div>
+  </section>
+
   <section class="tile repfull" id="rep-kevcal">
     <div class="tile-head"><h2>New known-exploited CVEs, day by day</h2><span class="tile-note">the last year · every product, ours marked</span></div>
     <div id="kevcal"><div class="loading">Loading…</div></div>
@@ -1667,6 +1672,7 @@ document.addEventListener('DOMContentLoaded', () => {
   nxFunnel($('#funnel'), $('#fn-note'));
   nxSpotlight($('#spotlight'));
   nxKevCalendar($('#kevcal'));
+  nxKevPace($('#kevpace'));
   $('#spotlight').addEventListener('click', openSpotlight);
   loadPT();
   load().catch((e) => { vmFail($('#rag'), e); $('#summary').innerHTML = `<li>${esc(e.message)}</li>`; });

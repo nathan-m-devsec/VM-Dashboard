@@ -80,6 +80,13 @@
   </div>
 </section>
 
+{# One bar per feed per day (static/insights.js nxFeedHistory): `source` keeps
+   only the latest run, so a feed that keeps failing looked like any other. #}
+<section class="tile" id="fx-history" aria-labelledby="fh-h" style="margin-bottom:14px">
+  <div class="tile-head"><h2 id="fh-h">Feeds, day by day</h2><span class="tile-note" id="fh-note">—</span></div>
+  <div class="nxi-host" id="feedhistory"><div class="loading">Loading…</div></div>
+</section>
+
 <section class="tile fx-fold" style="margin-bottom:14px">
   <details class="fx-details" id="fx-srcdetails" data-remember="fx-sources-open">
     <summary>Every source <span class="fx-sumnote" id="fx-srcnote">—</span></summary>
@@ -1165,6 +1172,7 @@ async function loadAiUsage() {
     return;
   }
   loadAccuracy();
+  nxFeedHistory($('#feedhistory'), $('#fh-note'));
   loadAiUsage();
   loadVpn();
   tick();

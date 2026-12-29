@@ -35,7 +35,7 @@ from app.core.bodylimit import BodyLimit
 from app.core.identity import (current_user, person_from_headers, reset_request_user,
                                set_request_user)
 from app.db import get_session, init_db
-from app.routes import (accents, ai, articles, brief, chat, fixes, freshness, funnel, health, intake, intel, jobs,
+from app.routes import (accents, ai, articles, brief, chat, fixes, freshness, funnel, health, insights, intake, intel, jobs,
                         reconcile, report,
                         patch_tuesday, raising, software, threats, tracked, transfer, vendors, wall)
 from app.vm_mount import MOUNT_PATH as VM_MOUNT_PATH
@@ -522,7 +522,7 @@ except Exception:
 
 for module in (wall, intake, threats, vendors, ai, health, reconcile, freshness,
                intel, jobs, software, brief, chat, transfer, fixes, articles, report, tracked, raising, patch_tuesday,
-               funnel, accents):
+               funnel, accents, insights):
     app.include_router(module.router)
 
 
@@ -577,7 +577,8 @@ VM_LINK = ("/vm/patching", "vulnerability management")
 VERSIONED_ASSETS = ("style.css", "wall.js", "vm.css", "vm.js", "cvesearch.js", "brief.js",
                     "chat.js", "transfer.js", "look.css", "look.js", "fonts/fonts.css",
                     "articles.js", "tracked.js", "patch_tuesday.js",
-                    "visuals.css", "visuals.js", "accents.css", "accents.js")
+                    "visuals.css", "visuals.js", "accents.css", "accents.js",
+                    "insights.css", "insights.js")
 
 
 # See _context: the one switch between the page looks.
