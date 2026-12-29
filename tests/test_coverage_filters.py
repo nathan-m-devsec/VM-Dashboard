@@ -15,7 +15,7 @@ CS_SRC = (ROOT / "vm/crowdstrike.py").read_text(encoding="utf-8")
 
 
 def test_the_filters_combine_and_live_in_the_url():
-    assert "viewState('coverage', { lens: 'all', q: '', kind: 'all', owner: '', sort: 'host_name', dir: 'asc' })" in PAGE
+    assert "viewState('coverage', { lens: 'all', combo: '', q: '', kind: 'all', owner: '', sort: 'host_name', dir: 'asc' })" in PAGE
     for sel in ('<select class="vmsel" id="kind">', '<select class="vmsel" id="owner">', '<select class="vmsel" id="lens">'):
         assert sel in PAGE, sel
     for label in ('for="kind">Type<', 'for="owner">Owner<', 'for="lens">Problem<'):

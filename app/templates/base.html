@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="/static/visuals.css?v={{ assets_version }}">
 <link rel="stylesheet" href="/static/accents.css?v={{ assets_version }}">
 <link rel="stylesheet" href="/static/insights.css?v={{ assets_version }}">
+<link rel="stylesheet" href="/static/toolkit.css?v={{ assets_version }}">
 {# Before first paint, so an opened rail does not flash shut on every page load.
    Open by default on a wide window: a first-time
    reader needs the page names, not eighteen icons. Under 1100px an open rail
@@ -222,7 +223,8 @@
 {% if vm_mounted %}<script src="/static/cvesearch.js?v={{ assets_version }}"></script>{% endif %}
 <script src="/static/brief.js?v={{ assets_version }}"></script>
 {% if look == "next" %}<script src="/static/look.js?v={{ assets_version }}"></script>
-<script src="/static/insights.js?v={{ assets_version }}"></script>{% endif %}
+<script src="/static/insights.js?v={{ assets_version }}"></script>
+<script src="/static/toolkit.js?v={{ assets_version }}"></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

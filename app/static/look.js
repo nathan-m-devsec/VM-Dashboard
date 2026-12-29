@@ -886,6 +886,7 @@ async function nxCveDrawer(row, rows) {
   if (seq !== nxCveSeq || !drawer.classList.contains('open') || !$(`[data-cvh="${CSS.escape(row.cve_id)}"]`, drawer)) return;
   openDrawer(nxCveBody(row, d));
   if (d.hosts.length) nxReach($('.nx-reach', drawer), d); else $('.nx-reach', drawer).remove();
+  nxShareButton(drawer, d);
   $$('.nx-hrows', drawer).forEach((w) => clip(w, { height: 440, label: 'hosts', count: w.children.length }));
 }
 

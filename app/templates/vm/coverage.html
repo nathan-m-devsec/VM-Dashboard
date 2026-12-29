@@ -95,6 +95,14 @@
   </section>
 </div>
 
+{# Every combination of tools and how many machines each one covers
+   (static/toolkit.js nxOverlap), over the same rows as the table. Choosing a
+   bar narrows the table to it. #}
+<section class="tile" id="t-overlap" aria-labelledby="ov-h" style="margin-bottom:16px">
+  <div class="tile-head"><h2 id="ov-h">Which tools know each machine</h2><span class="tile-note">follows the type, owner and search filters below</span></div>
+  <div id="overlap"><div class="loading">Loading…</div></div>
+</section>
+
 <section class="tile" id="t-coverage" data-nx-auto>
   <div class="tile-head">
     <h2>Coverage by host</h2>
@@ -227,6 +235,8 @@
 
 const STALE_DAYS = {{ stale_scan_days }};
 let assets = [], fetchedAt = null, showAll = false;
+/* Every name Freshservice holds, for the overlap; `retired` is only some of them. */
+let fsNames = new Set();
 let ninja = new Set(), retired = new Set(), loaded = { nj: false, fs: false, me: false };
 let njAt = null, fsAt = null;
 /* Who last logged in, from NinjaOne (its lastLoggedInUser), by short name. */
@@ -247,7 +257,7 @@ let dsBy = new Map(), dsOnly = [], dsMeta = {};
 loaded.cs = false;
 /* Survives leaving the page and is reflected in the URL - see viewState().
    "lens" is the Problem filter (its old name, so old links still work). */
-const view = viewState('coverage', { lens: 'all', q: '', kind: 'all', owner: '', sort: 'host_name', dir: 'asc' });
+const view = viewState('coverage', { lens: 'all', combo: '', q: '', kind: 'all', owner: '', sort: 'host_name', dir: 'asc' });
 const filters = view.all;
 const sort = { get key() { return view.get('sort'); }, set key(v) { view.set({ sort: v }); },
                get dir() { return view.get('dir'); }, set dir(v) { view.set({ dir: v }); } };
@@ -533,12 +543,23 @@ function inScope(a) {
 }
 function matches(a) {
   if (!inScope(a)) return false;
+  if (filters.combo && tkoKey(a, OV_TOOLS) !== filters.combo) return false;
   if (filters.lens === 'all') return true;
   if (filters.lens === 'any') return a._p.length > 0;
   if (filters.lens === 'none') return a._p.length === 0;
   return hasProblem(a, filters.lens);
 }
 const rowsAll = () => assets.concat(meOnly, csOnly, dsOnly);
+/* The tools the overlap compares. One not read yet is left out and named,
+   never counted as "does not know this machine". */
+const OV_TOOLS = [
+  { key: 'r7', name: 'Rapid7', has: (a) => !notR7(a), read: () => !!fetchedAt },
+  { key: 'cs', name: 'CrowdStrike', has: (a) => !!csOf(a), read: () => !!(loaded.cs && csAt) },
+  { key: 'nj', name: 'NinjaOne', has: (a) => ninja.has(shortName(a.host_name)), read: () => !!(loaded.nj && njAt) },
+  { key: 'me', name: 'ManageEngine', has: (a) => !!meOf(a), read: () => loaded.me },
+  { key: 'fs', name: 'Freshservice', has: (a) => fsNames.has(shortName(a.host_name)), read: () => !!(loaded.fs && fsAt) },
+];
+let overlap = null;
 
 /* Work out each row's problems and sort keys once per render. */
 function annotate(rows) {
@@ -575,6 +596,7 @@ function activeFilters() {
   if (filters.q) out.push({ key: 'q', label: `Search: ${filters.q}`, slug: filters.q });
   if (filters.kind !== 'all') out.push({ key: 'kind', label: `Type: ${$('#kind').selectedOptions[0].textContent}`, slug: filters.kind + 's' });
   if (filters.owner) out.push({ key: 'owner', label: `Owner: ${filters.owner === NO_OWNER ? 'none recorded' : filters.owner}`, slug: filters.owner === NO_OWNER ? 'no-owner' : filters.owner });
+  if (filters.combo) out.push({ key: 'combo', label: `Known to: ${tkoWords(filters.combo, OV_TOOLS)}`, slug: filters.combo === 'none' ? 'no-tool' : filters.combo.replace(/\+/g, '-') });
   if (filters.lens !== 'all') out.push({ key: 'lens', label: `Problem: ${LENS_WORD()[filters.lens] || filters.lens}`, slug: LENS_WORD()[filters.lens] || filters.lens });
   return out;
 }
@@ -645,6 +667,7 @@ function fillOwners() {
 function kpis() {
   const set = (id, v, cls) => { const e = $(id); e.textContent = v; e.className = 'kfig' + (cls ? ' ' + cls : ''); };
   const scoped = annotate(rowsAll()).filter(inScope);
+  if (overlap) overlap.draw();
   const r7 = scoped.filter((a) => !notR7(a));
   const count = (lens) => scoped.filter((a) => hasProblem(a, lens)).length;
   covNarrowed = !!(filters.q || filters.kind !== 'all' || filters.owner);
@@ -845,6 +868,7 @@ async function loadJoins() {
       njAt = r.fetched_at; loaded.nj = true;
     }),
     vmGet('/api/freshservice').then((r) => {
+      fsNames = nameSet(r.assets, ['hostname']);
       (r.assets || []).forEach((a) => {
         if (a.hostname && /retired/i.test(a.asset_state || '')) retired.add(shortName(a.hostname));
       });
@@ -1040,6 +1064,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (k === 'kind' || k === 'all') { view.set({ kind: 'all' }); $('#kind').value = 'all'; }
     if (k === 'owner' || k === 'all') { view.set({ owner: '' }); $('#owner').value = ''; }
     if (k === 'lens' || k === 'all') { view.set({ lens: 'all' }); showLens('all'); }
+    if (k === 'combo' || k === 'all') view.set({ combo: '' });
     refresh();
   });
   /* A figure applies its filter, or clears it when it is already on, and
@@ -1048,6 +1073,8 @@ document.addEventListener('DOMContentLoaded', () => {
     setLens(filters.lens === b.dataset.lens ? 'all' : b.dataset.lens);
     $('#t-coverage').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));
+  overlap = nxOverlap($('#overlap'), { rows: () => rowsAll().filter(inScope), tools: OV_TOOLS, picked: () => filters.combo,
+    pick: (combo) => { view.set({ combo }); showAll = false; overlap.draw(); render(); } });
   showLens(filters.lens);
   $('#legend').insertAdjacentHTML('beforeend', Object.entries(MARK_WORD)
     .map(([k, w]) => `<span class="cov-lg">${mark(k, w)}${esc(w)}</span>`).join('')
