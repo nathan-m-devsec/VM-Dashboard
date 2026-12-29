@@ -1,0 +1,93 @@
+/* The triage funnel (Posture) and the host map (Exposure). Loaded after
+   look.css and scoped to it, so the tokens and AA contrast notes there hold. */
+
+/* ------------------------------------------------------------- the funnel */
+
+.look-next .nxf { padding:4px 2px 2px; }
+.look-next .nxf-stages { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); }
+.look-next .nxf-stage { display:block; padding:6px 14px 10px 10px; border-radius:8px; color:var(--ink); text-decoration:none; }
+.look-next .nxf-stage:hover, .look-next .nxf-unk:hover { background:var(--accent-bg); }
+.look-next .nxf-stage:focus-visible, .look-next .nxf-unk:focus-visible { outline:2px solid var(--accent-dim); outline-offset:2px; }
+.look-next .nxf-n { display:block; font-size:34px; font-weight:650; line-height:1.1; letter-spacing:-.025em;
+  font-variant-numeric:tabular-nums; }
+.look-next .nxf-l { display:block; margin-top:4px; font-size:14px; font-weight:600; }
+.look-next .nxf-s { display:block; font-size:12.5px; line-height:1.4; color:var(--ink-2); }
+.look-next .is-hot .nxf-n { color:var(--bad); }
+.look-next .nxf-band { height:132px; }
+.look-next .nxf-band svg { display:block; }
+.look-next .nxf-tick { stroke:var(--rule-2); stroke-width:1; stroke-dasharray:2 5; }
+.look-next .nxf-leak { fill:none; stroke:var(--ink-3); stroke-width:2; stroke-dasharray:3 5; }
+/* The dots drift for a moment as the page opens, and again under the pointer. */
+@keyframes nxf-flow { to { transform:translateX(48px); } }
+.look-next .nxf-flow { animation:nxf-flow 1.6s linear 3; }
+.look-next .nxf:hover .nxf-flow { animation:nxf-flow 2.4s linear infinite; }
+@media (prefers-reduced-motion:reduce) {
+  .look-next .nxf-flow, .look-next .nxf:hover .nxf-flow { animation:none; }
+}
+.look-next .nxf-foot { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; align-items:start; }
+.look-next .nxf-out { list-style:none; margin:0; padding:8px 10px 0; font-size:12.5px; line-height:1.75; color:var(--ink-2); }
+.look-next .nxf-out b { color:var(--ink); font-variant-numeric:tabular-nums; }
+.look-next .nxf-unk { display:flex; align-items:center; gap:14px; padding:10px 14px; border:1.5px dashed var(--ink-3);
+  border-radius:10px; color:var(--ink); text-decoration:none; }
+.look-next .nxf-unk .nxf-n { font-size:26px; }
+.look-next .nxf-unk strong { color:var(--ink); }
+@media (max-width:760px) {
+  .look-next .nxf-stages { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .look-next .nxf-band { display:none; }
+  .look-next .nxf-foot { grid-template-columns:minmax(0, 1fr); }
+}
+
+/* ----------------------------------------------------------- the host map */
+
+.look-next .nxh { position:relative; }
+.look-next .nxh-bar { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; margin-bottom:12px; }
+.look-next .nxh-bar label { font-size:12.5px; color:var(--ink-2); display:inline-flex; align-items:center; gap:8px; }
+.look-next .nxh-key { display:flex; flex-wrap:wrap; gap:4px; margin:0 0 12px -8px; }
+.look-next .nxh-k { display:inline-flex; align-items:center; gap:7px; height:30px; padding:0 9px; border:1px solid transparent;
+  border-radius:7px; background:transparent; color:var(--ink-2); font:500 12.5px/1 var(--f-ui); cursor:pointer; }
+.look-next .nxh-k b { color:var(--ink); font-variant-numeric:tabular-nums; }
+.look-next .nxh-k:hover:not(:disabled) { background:var(--panel-2); color:var(--ink); }
+.look-next .nxh-k[aria-pressed="true"] { border-color:var(--accent-dim); background:var(--accent-bg); color:var(--ink); }
+.look-next .nxh-k:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.look-next .nxh-k:disabled { cursor:default; }
+.look-next .nxh-groups { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-start; border-radius:10px; }
+.look-next .nxh-groups:focus-visible { outline:2px solid var(--accent-dim); outline-offset:4px; }
+.look-next .nxh-g { padding:10px 13px 12px; border:1px solid var(--rule); border-radius:10px; background:var(--plane); max-width:100%; }
+.look-next .nxh-g h3 { margin:0 0 9px; font-size:12.5px; font-weight:600; line-height:1.3; color:var(--ink-2); }
+.look-next .nxh-g h3 span { margin-left:5px; font-weight:500; color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.look-next .nxh-g svg { display:block; overflow:visible; }
+.look-next .nxh-h { cursor:pointer; }
+.look-next .nxh-h polygon { stroke:transparent; stroke-width:1.5; pointer-events:all; }
+.look-next .nxh-h.is-off { opacity:.16; }
+.look-next .nxh-h.is-at polygon { stroke:var(--ink); stroke-width:2; }
+/* State by fill AND mark: a cross, a dot, plain, or hollow and dashed. */
+.look-next .is-exploit polygon { fill:var(--bad); }
+.look-next .is-critical polygon { fill:var(--warn); }
+.look-next .is-other polygon { fill:var(--accent); }
+.look-next .is-clear polygon { fill:var(--accent-dim); fill-opacity:.55; }
+.look-next .nxh-h.is-none polygon, .look-next .nxh-k.is-none polygon { fill:none; stroke:var(--ink-3); stroke-width:1.2; stroke-dasharray:2.4 2; }
+.look-next .nxh-h.is-none.is-at polygon { stroke:var(--ink); stroke-dasharray:none; stroke-width:2; }
+.look-next .is-exploit path { stroke:var(--on-ink); stroke-width:1.8; stroke-linecap:round; fill:none; pointer-events:none; }
+.look-next .is-critical circle { fill:var(--on-ink); pointer-events:none; }
+.look-next .nxh-tip { position:absolute; z-index:5; max-width:300px; padding:8px 11px; border:1px solid var(--rule-2); border-radius:8px;
+  background:var(--panel-2); font-size:12.5px; line-height:1.45; pointer-events:none; }
+.look-next .nxh-tip b, .look-next .nxh-tip span { display:block; }
+.look-next .nxh-tip span { color:var(--ink-2); }
+.look-next .nxh-say { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); }
+
+/* The drawer's note on where a host's exploited CVEs come from: whole, not cut. */
+.look-next .nxh-src { margin-top:8px; white-space:normal; overflow:visible; font:400 12px/1.45 var(--f-ui); }
+
+/* These tiles sit straight in the page, which leaves the gap to the tile. */
+.look-next .rep-funnel, .look-next .rep-lead, .look-next #t-map { margin-bottom:16px; }
+
+/* Posture: the spotlight beside the queue it leads. */
+.look-next .rep-lead { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:16px; align-items:stretch; }
+.look-next .rep-lead > .tile { margin:0; min-width:0; }
+.look-next .rep-spot, .look-next .rep-spot > div, .look-next .rep-spot .nxs, .look-next .rep-spot .nxs-hist { display:flex; flex-direction:column; flex:1; }
+.look-next .rep-spot .nxs-chart { flex:1; min-height:64px; max-height:180px; }
+@media (max-width:1180px) { .look-next .rep-lead { grid-template-columns:minmax(0, 1fr); } }
+/* A phone: the heading takes the line, its note the next one. */
+@media (max-width:640px) {
+  .look-next :is(.rep-funnel, #rep-kevcal, #t-map) > .tile-head h2 { flex:1 0 100%; }
+}

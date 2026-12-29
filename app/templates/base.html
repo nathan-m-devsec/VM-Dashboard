@@ -18,6 +18,8 @@
 {% if look == "next" %}
 {# Last, so it wins over style.css and vm.css without !important. #}
 <link rel="stylesheet" href="/static/look.css?v={{ assets_version }}">
+<link rel="stylesheet" href="/static/visuals.css?v={{ assets_version }}">
+<link rel="stylesheet" href="/static/accents.css?v={{ assets_version }}">
 {# Before first paint, so an opened rail does not flash shut on every page load.
    Open by default on a wide window: a first-time
    reader needs the page names, not eighteen icons. Under 1100px an open rail

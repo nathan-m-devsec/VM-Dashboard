@@ -35,7 +35,7 @@ html[data-rail="open"] body.look-next { --rail-now:var(--rail-open); }
 
 .look-next .nx-top { position:sticky; top:0; z-index:40; height:var(--top-h);
   display:flex; align-items:center; gap:14px; padding:0 18px 0 19px;
-  background:var(--surface); border-bottom:1px solid var(--rule); }
+  background:#1A1C20; border-bottom:1px solid #262A2F; }
 .look-next .nx-brand { display:flex; align-items:center; gap:10px; color:var(--ink);
   text-decoration:none; min-width:0; }
 .look-next .nx-brand b { font-size:16px; font-weight:700; letter-spacing:-.01em; white-space:nowrap; }
@@ -44,12 +44,12 @@ html[data-rail="open"] body.look-next { --rail-now:var(--rail-open); }
 .look-next .nx-brand:focus-visible { outline:2px solid var(--accent-dim); outline-offset:4px; border-radius:4px; }
 .look-next .tbtools { margin-left:auto; gap:10px; }
 .look-next .tbsearch { height:36px; padding:0 13px; gap:7px; border-radius:8px;
-  border:1px solid var(--rule-2); background:transparent; color:var(--ink-2);
+  border:1px solid var(--rule); background:transparent; color:#959DA6;
   font:500 13.5px/1 var(--f-ui); letter-spacing:0; text-transform:none; }
 .look-next .tbsearch:hover, .look-next .tbsearch[aria-current="page"] {
   color:var(--ink); border-color:var(--accent-dim); background:var(--accent-bg); }
 .look-next #brief-btn svg { color:var(--accent); }
-.look-next .clock { font-size:12.5px; color:var(--ink-2); padding-left:6px; }
+.look-next .clock { font-size:12.5px; color:#959DA6; padding-left:6px; }
 @media (max-width:900px) { .look-next .nx-brand span { display:none; } }
 /* A phone: the tools keep their icons and accessible names, lose the words. */
 @media (max-width:600px) {
@@ -63,16 +63,16 @@ html[data-rail="open"] body.look-next { --rail-now:var(--rail-open); }
 
 .look-next .nx-rail { position:fixed; z-index:35; top:var(--top-h); left:0; bottom:0;
   width:var(--rail-now); display:flex; flex-direction:column; gap:6px; padding:12px 10px;
-  background:var(--surface); border-right:1px solid var(--rule);
+  background:#191B1F; border-right:1px solid #262A2F;
   transition:width .18s ease; overflow:hidden; }
 .look-next .nx-groups { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden;
   margin:4px -10px; padding:0 10px; }
-.look-next .nx-group + .nx-group { margin-top:10px; padding-top:10px; border-top:1px solid var(--rule); }
+.look-next .nx-group + .nx-group { margin-top:10px; padding-top:10px; border-top:1px solid #262A2F; }
 .look-next .nx-gl { display:none; }
 
 .look-next .nx-link, .look-next .nx-railbtn, .look-next .nx-goto {
   position:relative; display:flex; align-items:center; gap:12px; width:100%; height:40px;
-  padding:0 12px; border:0; border-radius:8px; background:transparent; color:var(--ink-2);
+  padding:0 12px; border:0; border-radius:8px; background:transparent; color:#959DA6;
   font:500 14px/1 var(--f-ui); text-decoration:none; cursor:pointer; white-space:nowrap; }
 .look-next .nx-link .ico, .look-next .nx-railbtn .ico, .look-next .nx-goto .ico { flex:none; }
 .look-next .nx-link:hover, .look-next .nx-railbtn:hover, .look-next .nx-goto:hover {
@@ -86,7 +86,7 @@ html[data-rail="open"] body.look-next { --rail-now:var(--rail-open); }
   bottom:9px; width:3px; border-radius:2px; background:var(--accent); }
 .look-next .nx-l { overflow:hidden; text-overflow:ellipsis; }
 .look-next .nx-rail kbd { margin-left:auto; font:500 11px/1 var(--f-mono); color:var(--ink-3);
-  border:1px solid var(--rule-2); border-radius:4px; padding:3px 5px; }
+  border:1px solid var(--rule); border-radius:4px; padding:3px 5px; }
 
 /* Closed: icons only, centred; the name comes up beside the icon (look.js). */
 html:not([data-rail="open"]) .look-next .nx-l { display:none; }
@@ -95,10 +95,10 @@ html:not([data-rail="open"]) .look-next .nx-railbtn,
 html:not([data-rail="open"]) .look-next .nx-goto { justify-content:center; padding:0; }
 
 /* Open: named groups, a search-field "Go to", a labelled collapse. */
-html[data-rail="open"] .look-next .nx-goto { border:1px solid var(--rule-2); color:var(--ink-3); }
+html[data-rail="open"] .look-next .nx-goto { border:1px solid var(--rule); color:var(--ink-3); }
 html[data-rail="open"] .look-next .nx-group + .nx-group { border-top:0; margin-top:6px; padding-top:0; }
 html[data-rail="open"] .look-next .nx-gl { display:block; padding:12px 12px 6px; font:600 11px/1.2 var(--f-ui);
-  letter-spacing:.09em; text-transform:uppercase; color:var(--ink-3); white-space:nowrap; }
+  letter-spacing:.09em; text-transform:uppercase; color:#7F8891; white-space:nowrap; }
 html[data-rail="open"] .look-next .nx-railbtn .ico { transform:scaleX(-1); }
 
 /* The page moves over for the rail -- pushed, not covered, as in the reference --

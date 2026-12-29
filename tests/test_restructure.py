@@ -241,15 +241,18 @@ def test_posture_carries_this_months_patch_tuesday_and_nothing_else_new(client):
 
 
 
-def test_where_we_stand_is_the_first_thing_on_posture(client):
+def test_the_funnel_then_where_we_stand_open_posture(client):
     """Too busy above it: the known-exploited banner (its
     CVEs are in the tile lower down), the tracked events strip (in the rail)
     and the history note went. The accuracy warning and the AI summary, both
-    hidden unless they have something to say, sit below it."""
+    hidden unless they have something to say, sit below it. The funnel
+    is the page's one picture and opens it; nothing else goes above."""
     html = client.get("/").text
     body = html[html.index('<h1 class="nx-title">Posture</h1>'):]
     first = body.index('<section class="tile')
-    assert body[first:].startswith('<section class="tile rep-rag"')
+    assert body[first:].startswith('<section class="tile rep-funnel"')
+    second = body.index('<section class="tile', first + 1)
+    assert body[second:].startswith('<section class="tile rep-rag"')
     for gone in ('id="kev"', "tk-walltile", 'id="period-note"'):
         assert gone not in html, gone
     assert body.index('id="rag"') < body.index('id="acc-banner"') < body.index('id="ai-panel"') < body.index('id="act"')

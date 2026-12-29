@@ -34,6 +34,12 @@
   </div>
 </header>
 
+{# Every CVE collected, narrowed to what needs a person (app/routes/funnel.py). #}
+<section class="tile rep-funnel" aria-labelledby="fn-h">
+  <div class="tile-head"><h2 id="fn-h">From everything published to what needs you</h2><span class="tile-note" id="fn-note">—</span></div>
+  <div id="funnel"><div class="loading">Loading…</div></div>
+</section>
+
 <section class="tile rep-rag" aria-labelledby="rag-h">
   <div class="tile-head"><h2 id="rag-h">Where we stand</h2><span class="tile-note" id="rag-note">—</span></div>
   {# Five placeholder cards, the number the strip always draws, so nothing
@@ -73,6 +79,10 @@
   <p class="rep-foot" id="ai-foot"></p>
 </section>
 
+<div class="rep-lead">
+{# One threat, large: the top of the queue, with its own story. #}
+<section class="tile rep-spot" aria-label="Today's spotlight"><div id="spotlight"><div class="loading">Loading…</div></div></section>
+
 {# The top of the action queue (score.py's ranking), with the team each one
    goes to from the raising-to matrix. The whole queue is on Queue. #}
 <section class="tile rep-act" aria-labelledby="act-h">
@@ -80,6 +90,7 @@
     <span class="nx-card-tools"><a class="nx-textbtn" href="/queue">The whole queue →</a></span></div>
   <div class="queue" id="act"><div class="loading">Loading…</div></div>
 </section>
+</div>
 
 {# This month's Patch Tuesday at a glance: the one part of the Patch Tuesday
    page that earns a place here. The page has the rest. #}
@@ -162,6 +173,11 @@
     <p class="rep-foot" id="kev-foot"></p>
   </section>
 
+  <section class="tile repfull" id="rep-kevcal">
+    <div class="tile-head"><h2>New known-exploited CVEs, day by day</h2><span class="tile-note">the last year · every product, ours marked</span></div>
+    <div id="kevcal"><div class="loading">Loading…</div></div>
+  </section>
+
   <h2 class="rep-sec repfull">Risk &amp; governance</h2>
   <section class="tile" id="rep-eol" data-nx-auto>
     <div class="tile-head"><h2>End-of-life releases</h2><span class="tile-note">no vendor fixes any more</span><span class="nx-card-tools"><button type="button" class="nx-iconbtn" data-expand aria-label="Expand" title="Expand">{{ icon("expand", 18) }}</button></span></div>
@@ -213,6 +229,8 @@
 {% endblock %}
 
 {% block vmscript %}
+<script src="/static/visuals.js?v={{ assets_version }}"></script>
+<script src="/static/accents.js?v={{ assets_version }}"></script>
 <script nonce="{{ csp_nonce }}">
 /* Reports — the numbers someone else reads.
 
@@ -1603,6 +1621,19 @@ function openKevRow(e) {
   if (row) nxCveDrawer(row, rows);
 }
 
+/* The spotlight's button opens the same host drawer as the table's CVE. */
+function openSpotlight(e) {
+  const b = e.target.closest('[data-spotlight-cve]');
+  if (!b || typeof nxCveDrawer !== 'function') return;
+  const id = b.dataset.spotlightCve;
+  const rich = kevRich && kevRich.get(id);
+  const top = (((intel || {}).kev || {}).top || []).find((r) => r.cve_id === id);
+  const row = rich || (top && { cve_id: id, product: top.product, asset_count: top.hosts, kev_source: top.list,
+    plane: top.planes.length > 1 ? 'both' : top.planes[0], age_days: top.days_open, epss: null, src: null });
+  if (row) nxCveDrawer(row, [row]);
+  else location.href = `/queue#q=${encodeURIComponent(id)}&since=all&view=flat`;
+}
+
 /* The reporting period is a view choice like any other: it survives leaving the
    page and goes in the URL, so "the last quarter view" is a link you can send. */
 const view = viewState('reports', { period: '7' });
@@ -1633,6 +1664,10 @@ document.addEventListener('DOMContentLoaded', () => {
     renderEstate();
   });
   wireDrills();
+  nxFunnel($('#funnel'), $('#fn-note'));
+  nxSpotlight($('#spotlight'));
+  nxKevCalendar($('#kevcal'));
+  $('#spotlight').addEventListener('click', openSpotlight);
   loadPT();
   load().catch((e) => { vmFail($('#rag'), e); $('#summary').innerHTML = `<li>${esc(e.message)}</li>`; });
   loadQueue();

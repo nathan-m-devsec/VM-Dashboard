@@ -21,6 +21,19 @@
   <div class="kpi"><span class="klab">Stale scan</span><span class="kfig pending" id="k-stale">—</span><span class="knote" id="k-stale-note">—</span></div>
 </div>
 
+{# One hexagon per machine (static/visuals.js nxHostMap), following the table's
+   filters below and opening the same drawer. #}
+<section class="tile" id="t-map" aria-labelledby="map-h">
+  <div class="tile-head"><h2 id="map-h">Host map</h2><span class="tile-note">one hexagon per machine · worst first · follows the filters below</span></div>
+  <div class="nxh-bar">
+    <label for="mapfill">Colour by <select class="vmsel" id="mapfill">
+      <option value="kev">Exploited CVEs</option><option value="finding">Rapid7 findings</option><option value="agent">Insight agent</option><option value="scan">Last scan</option></select></label>
+    <label for="mapby">Group by <select class="vmsel" id="mapby">
+      <option value="site">Site</option><option value="os">Operating system</option><option value="plane">Plane</option><option value="owner">Owner</option></select></label>
+  </div>
+  <div class="nxh" id="hostmap"><div class="loading">Loading…</div></div>
+</section>
+
 <section class="tile" id="t-assets" data-nx-auto>
   <div class="tile-head">
     <h2>Assets by exposure</h2>
@@ -79,6 +92,7 @@
 {% endblock %}
 
 {% block vmscript %}
+<script src="/static/visuals.js?v={{ assets_version }}"></script>
 <script nonce="{{ csp_nonce }}">
 /* Exposure — one row per machine Rapid7 has assessed.
 
@@ -107,7 +121,9 @@ const solMemo = new Map();                    /* asset id -> the grouped fixes, 
    narrowed view can be shared and comes back when you do. See viewState(). */
 const view = viewState('exposure', {
   lens: 'all', q: '', owner: '', crit: '', plane: '', group: '', sort: 'risk_score', dir: 'desc',
+  mapfill: 'kev', mapby: 'site',
 });
+let hostMap = null, mapKev = null;               /* null: still being read; false: could not be */
 /* Where a host sits: its Rapid7 asset groups, the catch-alls ("All ...",
    "... Issues") already left out by the sweep, smallest first. They take the
    site's place beside the IP (the site moves to the tooltip), so a row keeps
@@ -165,6 +181,7 @@ function render() {
   const all = assets.filter(matches).sort((a, b) => cmp(a[sort.key], b[sort.key], sort.dir));
   markSort($('#tbl'), sort);
   $('#rowcount').textContent = `${num(all.length)} of ${num(assets.length)} assets`;
+  if (hostMap) hostMap.draw();
 
   if (!all.length) {
     tbody.innerHTML = `<tr><td colspan="7"><div class="emptystate panel">
@@ -263,7 +280,8 @@ async function showServerPatching(a, current) {
 /* ------------------------------------------------------------- triage drawer */
 
 async function openTriage(id, tr) {
-  const a = assets.find((x) => String(x.rapid7_id) === String(id));
+  /* The host map passes the machine itself: one Rapid7 gave no ID still opens. */
+  const a = typeof id === 'object' && id ? id : assets.find((x) => String(x.rapid7_id) === String(id));
   if (!a) return;
   $$('#rows tr').forEach((r) => r.setAttribute('aria-selected', 'false'));
   if (tr) tr.setAttribute('aria-selected', 'true');
@@ -275,6 +293,7 @@ async function openTriage(id, tr) {
   const meta = [a.ip, a.owner && `owner ${a.owner}`,
     a.last_assessed ? `assessed ${new Date(a.last_assessed).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'never assessed',
   ].filter(Boolean).join(' · ');
+  const kevIds = (mapKev && mapKev.hosts[shortName(a.host_name)]) || [];
   openDrawer(`<div class="nx-cvd nx-adrawer">
     <header class="nx-cvhead">
       <div class="nx-cvtags">
@@ -290,6 +309,11 @@ async function openTriage(id, tr) {
     </header>
     ${nxCveStats([['Critical', num(a.critical_vulns || 0)], ['Severe', num(a.severe_vulns || 0)],
       ['Total', num(a.total_vulns || 0)], ['Risk score', short(a.risk_score || 0)]])}
+    ${kevIds.length ? `<div class="dsec">
+      <h4>Known-exploited CVEs open here <span>${num(kevIds.length)}</span></h4>
+      <div class="agchips agchips-all">${kevIds.map((c) => `<a class="vflag" href="/queue#q=${encodeURIComponent(c)}&amp;since=all&amp;view=flat">${esc(c)}</a>`).join('')}</div>
+      <div class="vsub nxh-src">From the software inventory and Rapid7 together, as on Posture. The counts above are Rapid7's alone.</div>
+    </div>` : ''}
     <div class="dsec">
       <h4>Where it sits · Rapid7 asset groups</h4>
       ${(a.asset_groups || []).length
@@ -635,6 +659,10 @@ async function load() {
 
   fillWhere();
 
+  hostMap = nxHostMap($('#hostmap'), {
+    hosts: () => assets, matches, scanAge, staleDays: STALE_DAYS, kev: () => mapKev,
+    fill: () => view.get('mapfill'), by: () => view.get('mapby'), open: (a) => openTriage(a),
+  });
   render();
 }
 
@@ -658,7 +686,11 @@ document.addEventListener('DOMContentLoaded', () => {
   vmReserve($('#fresh'));            // hold its space so nothing jumps on load
   sortable($('#tbl'), sort, render);
   // Put the restored state back into the controls before the first render.
-  view.apply({ q: '#q', owner: '#owner', crit: '#crit' });
+  view.apply({ q: '#q', owner: '#owner', crit: '#crit', mapfill: '#mapfill', mapby: '#mapby' });
+  ['mapfill', 'mapby'].forEach((k) => $(`#${k}`).addEventListener('change', (e) => {
+    view.set({ [k]: e.target.value });
+    if (hostMap) hostMap.draw();
+  }));
   $('#qclear').hidden = !filters.q;
 
   $('#q').addEventListener('input', (e) => {
@@ -689,6 +721,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   load().catch((e) => vmFail($('#rows').closest('.vtwrap'), e));
   loadLifecycle();
+  api('/api/exploited-hosts').then((r) => { mapKev = r; }, () => { mapKev = false; })
+    .then(() => { if (hostMap) hostMap.draw(); });
 });
 </script>
 <script nonce="{{ csp_nonce }}">

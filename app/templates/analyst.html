@@ -681,8 +681,9 @@ function initSplit() {
    opens this page on that CVE's findings, one per plane. */
 function fromHash() {
   const p = new URLSearchParams(location.hash.slice(1));
-  if (!p.get('q')) return false;
-  search = p.get('q').trim();
+  /* The funnel on Posture links by answer alone: #since=all&confidence=unknown. */
+  if (!p.get('q') && !p.get('confidence')) return false;
+  search = (p.get('q') || '').trim();
   $('#q').value = search;
   $('#qclear').hidden = !search;
   ['since', 'view', 'plane', 'confidence', 'state'].forEach((f) => {

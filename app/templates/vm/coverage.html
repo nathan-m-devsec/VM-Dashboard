@@ -55,6 +55,13 @@
   </div>
 </header>
 
+{# The two tools every machine should carry, at a glance. Filled by kpis(),
+   from the same counts as the figures below. #}
+<div class="nxp-strip">
+  <div id="p-agent"><div class="nxp"><p class="nxp-none">Not known yet</p><p class="nxp-sub">Rapid7 Insight agent</p></div></div>
+  <div id="p-sensor"><div class="nxp"><p class="nxp-none">Not known yet</p><p class="nxp-sub">CrowdStrike sensor</p></div></div>
+</div>
+
 {# The figures in three bands, by the job each tool does. They count what the
    type and owner filters (and the search) leave, so they answer for the team
    being looked at. A figure is a button that sets the Problem filter. #}
@@ -208,6 +215,7 @@
 {% endblock %}
 
 {% block vmscript %}
+<script src="/static/accents.js?v={{ assets_version }}"></script>
 <script nonce="{{ csp_nonce }}">
 /* Agent coverage — the cross-tool join.
 
@@ -645,6 +653,15 @@ function kpis() {
   $('#k-total-note').textContent = covNarrowed ? 'matching the filters' : 'UK & Ireland';
   set('#k-agent', `${pct(agent, r7.length)}%`, pct(agent, r7.length) >= 90 ? 'ok' : '');
   $('#k-agent-note').textContent = `${num(agent)} of ${num(r7.length)} · ${num(r7.length - agent)} scan-only`;
+  nxPeople($('#p-agent'), { have: fetchedAt ? agent : null, total: fetchedAt ? r7.length : null,
+    label: 'machines have the Insight agent', why: 'Rapid7 has not been read' });
+  /* Same states as the "No sensor" figure, so "without" is that number. */
+  const csRead = !!(fetchedAt && loaded.cs && csAt);
+  const fitted = scoped.filter((a) => ['ok', 'rfm', 'quiet', 'old'].includes(csState(a))).length;
+  nxPeople($('#p-sensor'), { have: csRead ? fitted : null, total: csRead ? fitted + count('nosensor') : null,
+    label: 'machines have a CrowdStrike sensor we can see',
+    why: !fetchedAt ? 'Rapid7 has not been read' : !loaded.cs ? 'CrowdStrike has not been read'
+      : csConnected ? 'CrowdStrike has not been pulled yet' : 'CrowdStrike is not connected' });
   const stale = count('stale');
   set('#k-stale', num(stale), stale ? '' : 'ok');
   $('#k-stale-note').textContent = `no scan in ${STALE_DAYS}d before the snapshot`;

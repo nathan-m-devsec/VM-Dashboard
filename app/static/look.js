@@ -1305,7 +1305,8 @@ function nxTrendChart(el, cfg) {
       });
       const isPrimary = si === 0;
       const area = isPrimary && first != null
-        ? `<path class="nxc-area" d="${all}L${X(last).toFixed(1)} ${M.t + ih}L${X(first).toFixed(1)} ${M.t + ih}Z" fill="url(#nxcg-${el.id || 'c'})"/>` : '';
+        ? ['nxcg', 'nxcd'].map((id) => `<path class="nxc-area" d="${all}L${X(last).toFixed(1)} ${M.t + ih}L${X(first).toFixed(1)} ${M.t + ih}Z" fill="url(#${id}-${el.id || 'c'})"${
+          id === 'nxcd' ? ` mask="url(#nxcm-${el.id || 'c'})"` : ''}/>`).join('') : '';
       const marks = s.vals.map((v, i) => (v == null || (!showMarks && i !== last) ? ''
         : NXC_MARK[s.marker](X(i).toFixed(1), Y(v).toFixed(1), i === last ? 3.6 : 2.6))).join('');
       const dim = multi && state.i != null && state.s !== si ? ' is-dim' : '';
@@ -1328,7 +1329,10 @@ function nxTrendChart(el, cfg) {
     el.innerHTML = `<div class="nxc" tabindex="0" role="img" aria-label="${esc(cfg.label || 'trend')}. Use the arrow keys to read each point.">
       <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
         <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="${series[0].color}" stop-opacity=".32"/><stop offset="1" stop-color="${series[0].color}" stop-opacity="0"/></linearGradient></defs>
+          <stop offset="0" stop-color="${series[0].color}" stop-opacity=".32"/><stop offset="1" stop-color="${series[0].color}" stop-opacity="0"/></linearGradient>
+          <pattern id="nxcd-${el.id || 'c'}" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".65" fill="${series[0].color}" fill-opacity=".55"/></pattern>
+          <linearGradient id="nxcf-${el.id || 'c'}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+          <mask id="nxcm-${el.id || 'c'}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect x="0" y="${M.t}" width="${W}" height="${ih}" fill="url(#nxcf-${el.id || 'c'})"/></mask></defs>
         ${grid}${xl}${paths}${hover}
         <rect class="nxc-hit" x="${M.l}" y="${M.t}" width="${iw}" height="${ih}"/>
       </svg>

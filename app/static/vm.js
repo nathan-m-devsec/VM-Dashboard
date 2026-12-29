@@ -216,7 +216,23 @@ function isCoverageGap(a, { ninja, retired }) {
 
 /* Filters, sort and search that survive leaving the page.
 
-   Keep each view's filters when navigating to a detail page and back. */ }
+   Keep each view's filters when navigating to a detail page and back. */
+function viewState(pageKey, defaults) {
+  const KEY = 'vm-view:' + pageKey;
+  const state = { ...defaults };
+
+  const fromUrl = new URLSearchParams(location.search);
+  let used = false;
+  for (const k of Object.keys(defaults)) {
+    if (fromUrl.has(k)) { state[k] = coerce(defaults[k], fromUrl.get(k)); used = true; }
+  }
+  if (!used) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+      if (saved) for (const k of Object.keys(defaults)) {
+        if (k in saved) state[k] = coerce(defaults[k], saved[k]);
+      }
+    } catch { /* a blocked or corrupt store just means defaults */ }
   }
 
   function coerce(def, v) {
