@@ -615,7 +615,9 @@ function paintPanel() {
       subtitle.textContent = `Last morning refresh ${stamp(utc(morning.started_at))} · `
         + `${ago(utc(morning.finished_at))} · click any step to run it on its own`;
     } else {
-      subtitle.textContent = 'Fourteen steps, about 35 minutes. Six of them need the VPN. '
+      const mins = Math.round(stages.reduce((a, s) => a + (s.expected_s || 0), 0) / 60);
+      const vpn = stages.filter((s) => s.vpn).length;
+      subtitle.textContent = `${stages.length} steps, about ${mins} minutes. ${vpn} of them need the VPN. `
         + 'Click any step to run it on its own.';
     }
     $('#fx-pct').textContent = failed.length ? `${failed.length} failed`

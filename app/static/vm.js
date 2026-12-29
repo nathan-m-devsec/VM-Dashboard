@@ -293,6 +293,9 @@ function viewState(pageKey, defaults) {
    said "older than 6h -- refresh before relying on it" while Freshness, judging
    the same data by the server's 26, called it current. */
 const VM_STALE_HOURS = 26;
+/* A console sweep needs the VPN, so it gets a week: the budget the Collection
+   page gives the other console step (app/routes/freshness.py, reconcile). */
+const VM_SWEEP_STALE_HOURS = 24 * 7;
 function freshBanner(el, fetchedAt, { staleHours = VM_STALE_HOURS, source = 'this view', manual = false } = {}) {
   if (!el) return;
   el.hidden = false;                 // see vmReserve(): the box is already there
@@ -734,7 +737,7 @@ function pageInfo({ label = 'About this page', into = '.vmbar', at = 'start' } =
   /* The freshness banner's content, split between the button and the panel.
      Same inputs and same staleness rule as freshBanner(), so a page that folds
      it in here and one that keeps the full-width box say the same thing. */
-  function setFresh(fetchedAt, { staleHours = VM_STALE_HOURS, source = 'this view', manual = false } = {}) {
+  function setFresh(fetchedAt, { source = 'this view', manual = false, staleHours = manual ? VM_SWEEP_STALE_HOURS : VM_STALE_HOURS } = {}) {
     const stat = btn.querySelector('.istat');
     const dot = btn.querySelector('.idot');
     const age = btn.querySelector('.iage');
@@ -752,15 +755,15 @@ function pageInfo({ label = 'About this page', into = '.vmbar', at = 'start' } =
     }
 
     const hrs = (Date.now() - Date.parse(fetchedAt)) / 3600000;
-    const stale = !manual && hrs > staleHours;
+    const stale = hrs > staleHours;
     dot.className = 'idot' + (stale ? ' warn' : ' ok');
     age.textContent = freshLabel(fetchedAt).replace(/^about /, '');
     btn.title = `Data fetched ${freshLabel(fetchedAt)} (${fmtStamp(fetchedAt)})`;
     fresh.className = 'ifresh' + (stale ? ' warn' : '');
     fresh.innerHTML = `Data fetched <b>${freshLabel(fetchedAt)}</b> ` +
       `<span title="${esc(fetchedAt)}">(${esc(fmtStamp(fetchedAt))})</span>.` +
-      (stale ? ` Older than ${staleHours}h — refresh before relying on it.` : '') +
-      (manual ? ' This is a manual VPN-gated sweep, so "old" is expected, not a fault.' : '');
+      (stale ? ` Older than ${manual ? `${staleHours / 24} days: sweep again` : `${staleHours}h: refresh`} before relying on it.` : '') +
+      (manual && !stale ? ' A sweep needs the VPN, so a few days old is normal.' : '');
   }
 
   return { open, close, setFresh };

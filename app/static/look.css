@@ -54,6 +54,9 @@ html[data-rail="open"] body.look-next { --rail-now:var(--rail-open); }
 /* A phone: the tools keep their icons and accessible names, lose the words. */
 @media (max-width:600px) {
   .look-next .nx-top { padding:0 12px; gap:10px; }
+  .look-next .nx-brand b { font-size:15px; overflow:hidden; text-overflow:ellipsis; }
+  .look-next .mockbadge { flex:none; padding:3px 7px; }
+  .look-next .mockbadge span { display:none; }
   .look-next .clock { display:none; }
   .look-next .tbsearch { padding:0 10px; }
   .look-next .tbsearch span { display:none; }
@@ -84,7 +87,8 @@ html[data-rail="open"] body.look-next { --rail-now:var(--rail-open); }
 .look-next .nx-link[aria-current="page"] .ico { color:var(--accent); }
 .look-next .nx-link[aria-current="page"]::before { content:""; position:absolute; left:0; top:9px;
   bottom:9px; width:3px; border-radius:2px; background:var(--accent); }
-.look-next .nx-l { overflow:hidden; text-overflow:ellipsis; }
+/* Its own line height: at the link's 1, overflow:hidden cut the tails off g, p and y. */
+.look-next .nx-l { overflow:hidden; text-overflow:ellipsis; line-height:1.4; }
 .look-next .nx-rail kbd { margin-left:auto; font:500 11px/1 var(--f-mono); color:var(--ink-3);
   border:1px solid var(--rule); border-radius:4px; padding:3px 5px; }
 
@@ -803,7 +807,8 @@ body.look-next { --panel-w:min(640px, 40vw); }
    close, each section its own box, and a strip of its sections to jump between
    (look.js nxDrawerNav). Every section stays on the page. */
 .look-next .drawer { top:var(--top-h); width:var(--panel-w, min(620px, 100%)); background:var(--panel); border-left:1px solid var(--rule-2);
-  padding:22px 26px 40px; box-shadow:-28px 0 70px rgba(0,0,0,.55); }
+  padding:22px 26px 40px; }
+.look-next .drawer.open { box-shadow:-28px 0 70px rgba(0,0,0,.55); }
 .look-next .drawer h3 { font-size:22px; font-weight:600; letter-spacing:-.015em; line-height:1.25; }
 .look-next .dclose { height:32px; padding:0 12px; font-family:var(--f-ui); font-size:12.5px; letter-spacing:0;
   text-transform:none; border-radius:8px; }
@@ -1981,7 +1986,25 @@ html:not([data-rail="open"]) .look-next .nx-badge { position:absolute; top:2px; 
 .look-next table.cov-tbl th.cov-grp { text-align:left; }
 .look-next table.cov-tbl thead tr:not(.cov-grprow) th { top:30px; }
 .look-next table.cov-tbl td { padding-top:8px; padding-bottom:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.look-next table.cov-tbl { table-layout:fixed; min-width:1000px; }
+/* The host column takes what these leave so they are as narrow
+   as their contents allow: at laptop width it was once left 35px. min-width is
+   their sum plus room for a name; below that the table scrolls sideways. */
+.look-next table.cov-tbl { table-layout:fixed; min-width:1050px; }
+.look-next .cov-tbl .c-ip { width:112px; }
+.look-next .cov-tbl .c-os { width:162px; }
+.look-next .cov-tbl .c-own { width:88px; }
+.look-next .cov-tbl .c-user { width:104px; }
+.look-next .cov-tbl .c-r7 { width:72px; }
+.look-next .cov-tbl .c-seen { width:82px; }
+.look-next .cov-tbl .c-nj { width:82px; }
+.look-next .cov-tbl .c-me { width:110px; }
+.look-next .cov-tbl .c-cs { width:98px; }
+@media (min-width:1600px) {
+  .look-next .cov-tbl .c-ip { width:130px; }
+  .look-next .cov-tbl .c-os { width:230px; }
+  .look-next .cov-tbl .c-own { width:130px; }
+  .look-next .cov-tbl .c-user { width:160px; }
+}
 .look-next table.cov-tbl .cov-gs { padding-left:12px; box-shadow:inset 1px 0 0 var(--rule); }
 .look-next table.cov-tbl thead tr:not(.cov-grprow) th.cov-gs { box-shadow:inset 1px 0 0 var(--rule), inset 0 -1px 0 var(--rule-2); }
 .look-next table.cov-tbl th.cov-tool, .look-next table.cov-tbl td.cov-mk { text-align:center; padding-right:10px; }

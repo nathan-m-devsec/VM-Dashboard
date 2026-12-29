@@ -89,8 +89,24 @@ def test_intake_says_a_feeds_note_only_when_the_feed_is_wired():
     assert "${s.feed_wired && s.notes ? `<div class=\"feednote\">" in INTAKE
 
 
+def test_coverage_leaves_the_host_name_room_at_laptop_width():
+    # The host column takes what the others leave. At 1440px with the menu open
+    # the table is 1053px wide, and they once left it 35px: "c...".
+    table = LOOK_CSS[LOOK_CSS.index("table.cov-tbl { table-layout:fixed"):LOOK_CSS.index("@media (min-width:1600px)")]
+    fixed = [int(w) for w in re.findall(r"\.c-\w+ \{ width:(\d+)px", table)]
+    least = int(re.search(r"min-width:(\d+)px", table).group(1))
+    assert len(fixed) == 9 and least <= 1053 and least - sum(fixed) >= 135
+
+
+def test_a_closed_drawer_casts_no_shadow_and_takes_no_tab_stop():
+    css = (ROOT / "app/static/style.css").read_text(encoding="utf-8")
+    closed = css[css.index(".drawer { position:fixed"):css.index(".drawer.open {")]
+    assert "visibility:hidden" in closed and "box-shadow" not in closed
+    assert "box-shadow" not in _rule(".look-next .drawer") and "box-shadow" in _rule(".look-next .drawer.open")
+
+
 def test_coverage_shows_the_os_in_the_room_the_table_had_spare():
-    assert "<th>OS</th>" in COVERAGE and "<col style=\"width:176px\">" in COVERAGE
+    assert "<th>OS</th>" in COVERAGE and '<col class="c-os">' in COVERAGE
     # Nine columns since the device-table look: the IP has its own
     # column; ten with Last user. Every full-width row spans them all.
     assert 'colspan="9"' not in COVERAGE and COVERAGE.count('colspan="10"') == 2

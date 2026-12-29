@@ -585,7 +585,8 @@ def freshness(session: Session = Depends(get_session)) -> dict:
         "as_of_age": (oldest["data_age"] or oldest["collected_age"]) if oldest else None,
         "current": bool(critical) and all(not r["stale"] for r in critical),
         "stale_count": sum(1 for r in rows if r["stale"]),
-        "stale_critical": [r["name"] for r in critical if r["stale"]],
+        # Never reported is its own list: an input in both was named twice.
+        "stale_critical": [r["name"] for r in critical if r["stale"] and r["age_hours"] is not None],
         "unknown_critical": undated,
         "resources": rows,
         "runbook": runbook(session, now),

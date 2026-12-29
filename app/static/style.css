@@ -474,8 +474,11 @@ td.num { font-family:var(--f-mono); font-variant-numeric:tabular-nums; font-size
 /* ---------------------------------------------------------------- drawer */
 .drawer { position:fixed; inset:0 0 0 auto; width:min(520px,100%); background:var(--surface);
           border-left:1px solid var(--rule-2); z-index:60; padding:20px 22px 40px; overflow-y:auto;
-          transform:translateX(100%); transition:transform .22s ease; box-shadow:-18px 0 40px rgba(0,0,0,.45); }
-.drawer.open { transform:translateX(0); }
+          transform:translateX(100%); visibility:hidden; transition:transform .22s ease, visibility 0s .22s; }
+/* The shadow only when open: closed, it still fell 70px across the page's right
+   edge. Hidden when closed, so nothing left inside it takes the Tab key. */
+.drawer.open { transform:translateX(0); visibility:visible; transition:transform .22s ease;
+          box-shadow:-18px 0 40px rgba(0,0,0,.45); }
 .drawer h3 { font-size:19px; font-weight:700; letter-spacing:-0.02em; margin:10px 0 4px; }
 .dclose { background:transparent; border:1px solid var(--rule-2); color:var(--ink-2);
           font-family:var(--f-mono); font-size:11px; letter-spacing:.1em; text-transform:uppercase;

@@ -188,12 +188,13 @@
   <div class="vtwrap" style="--vt-height:calc(100vh - 360px);min-height:300px">
     <table class="vt cov-tbl" id="tbl">
       {# Widths here, not on the header cells: a fixed-layout table takes its
-         widths from the first row, which is the group row. #}
+         widths from the first row, which is the group row. The widths are in
+         look.css (cov-tbl): the host column has none and takes what is left. #}
       <colgroup>
-        <col><col style="width:124px"><col style="width:176px"><col style="width:100px"><col style="width:150px">
-        <col style="width:76px"><col style="width:88px">
-        <col style="width:88px"><col style="width:112px">
-        <col style="width:104px">
+        <col><col class="c-ip"><col class="c-os"><col class="c-own"><col class="c-user">
+        <col class="c-r7"><col class="c-seen">
+        <col class="c-nj"><col class="c-me">
+        <col class="c-cs">
       </colgroup>
       <thead>
         <tr class="cov-grprow">

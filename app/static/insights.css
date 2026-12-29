@@ -42,7 +42,8 @@
 @media (max-width:640px) {
   .look-next .nxd-head, .look-next .nxd-grid { grid-template-columns:minmax(0, 1fr); }
   .look-next .nxd-head > span:not(.nxd-axis), .look-next .nxd-grid > span:not(.nxd-axis) { display:none; }
-  .look-next .nxd-head .nxd-axis i:nth-child(even) { display:none; }
+  /* A label that starts at the right edge would run off the page. */
+  .look-next .nxd-head .nxd-axis i:nth-child(even), .look-next .nxd-head .nxd-axis i.is-end { display:none; }
   .look-next .nxd-row { grid-template-columns:minmax(0, 1fr) auto; gap:4px 12px; padding:9px 10px; }
   .look-next .nxd-line { grid-column:1 / -1; grid-row:2; }
 }

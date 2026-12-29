@@ -87,7 +87,7 @@ async function nxDeadlines(el, noteEl) {
   };
   el.innerHTML = `<div class="nxd">
       <div class="nxd-head" aria-hidden="true"><span></span><span class="nxd-axis">${months.filter((m, i) => i % every === 0)
-        .map((m, i) => `<i style="left:${m.x.toFixed(2)}%">${m.label}${m.jan || !i ? ` ${m.year}` : ''}</i>`).join('')}</span><span></span></div>
+        .map((m, i) => `<i${m.x > 90 ? ' class="is-end"' : ''} style="left:${m.x.toFixed(2)}%">${m.label}${m.jan || !i ? ` ${m.year}` : ''}</i>`).join('')}</span><span></span></div>
       <div class="nxd-rows"><div class="nxd-grid" aria-hidden="true"><span></span><span class="nxd-axis">${months
         .map((m) => `<i style="left:${m.x.toFixed(2)}%"></i>`).join('')}<b style="left:${at(today).toFixed(2)}%"><em>Today</em></b></span><span></span></div>
         ${d.rows.map(row).join('')}</div>

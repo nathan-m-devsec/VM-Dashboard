@@ -137,6 +137,8 @@ def test_an_input_that_never_ran_is_reported_separately_not_averaged_away(sessio
 
     out = freshness(session)
     assert "Rapid7 estate sweep" in out["unknown_critical"]
+    # The Collection page and the AI brief list both, so it was named twice.
+    assert not set(out["unknown_critical"]) & set(out["stale_critical"])
     assert out["current"] is False
 
 
